@@ -15,7 +15,7 @@ OpenTV :41730
     └── /data/runtime   → volume opentv-runtime
 ```
 
-Le port `41730` reste interne au réseau Docker. Traefik fournit le domaine HTTPS, le certificat Let's Encrypt et l'authentification Basic Auth. Le mode hosted mono-utilisateur est activé uniquement par `docker-compose.vps.yml`.
+Le port `41730` n'est publié que sur `127.0.0.1` du VPS : il reste inaccessible depuis Internet, mais permet un tunnel SSH. Traefik fournit aussi l'accès public via HTTPS, le certificat Let's Encrypt et la Basic Auth. Le mode hosted mono-utilisateur est activé uniquement par `docker-compose.vps.yml`.
 
 ## Préparation Dokploy
 
@@ -77,6 +77,16 @@ Ne pas monter un dossier de projet depuis le checkout Git. Les volumes suivants 
 
 Une nouvelle image peut être reconstruite sans perdre les projets.
 
+## Accès via tunnel SSH
+
+Depuis l'ordinateur client, ouvrir le tunnel :
+
+```bash
+ssh -N -L 41730:127.0.0.1:41730 root@ADRESSE_DU_VPS
+```
+
+Garder cette commande ouverte puis visiter <http://localhost:41730>. L'origine locale est autorisée pour que l'interface et ses requêtes API fonctionnent. Le port du VPS étant lié à `127.0.0.1`, l'accès direct exige un accès SSH au VPS.
+
 ## Vérification après déploiement
 
 Dans Dokploy :
@@ -105,7 +115,8 @@ Healthcheck : `GET /api/health?media=0`.
 ## Sécurité
 
 - conserver Basic Auth devant toute exposition publique ;
-- ne jamais exposer directement le port `41730` sur Internet ;
+- le tunnel SSH accède directement au service et contourne Basic Auth : protéger les comptes et clés SSH autorisés ;
+- ne jamais publier le port `41730` sur une interface réseau publique ;
 - ne pas committer `.env`, les clés fournisseur ou les hashes non destinés au dépôt ;
 - conserver les sauvegardes des trois volumes ;
 - faire tourner les secrets si un fichier d'environnement est exposé.

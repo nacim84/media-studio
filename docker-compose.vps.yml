@@ -1,7 +1,7 @@
 # OpenTV production deployment for Dokploy.
 # Dokploy injects the values from its Environment tab into .env.
-# The service is intentionally not published with `ports`: Traefik is the only
-# public entry point and provides HTTPS plus the single-user Basic Auth gate.
+# The host port is loopback-only for optional SSH tunneling; Traefik remains the
+# only public entry point and provides HTTPS plus the single-user Basic Auth gate.
 
 services:
   opentv:
@@ -24,6 +24,8 @@ services:
       FFMPEG_PATH: /usr/bin/ffmpeg
       FFPROBE_PATH: /usr/bin/ffprobe
       OPENTV_TELEMETRY: ${OPENTV_TELEMETRY:-0}
+    ports:
+      - "127.0.0.1:41730:41730"
     expose:
       - "41730"
     labels:

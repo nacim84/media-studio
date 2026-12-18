@@ -11,7 +11,11 @@ test('Dokploy single-user mode opts into hosted access without changing local de
   }, false, false, initialProxy);
 
   assert.equal(hosted.host, '0.0.0.0');
-  assert.deepEqual(hosted.trustedOrigins, ['https://studio.example.com']);
+  assert.deepEqual(hosted.trustedOrigins, [
+    'https://studio.example.com',
+    'http://localhost:41730',
+    'http://127.0.0.1:41730',
+  ]);
   assert.equal(hosted.canAccessProject?.(new Request('https://studio.example.com'), 'project'), true);
   assert.equal(hosted.initialProxy, initialProxy);
 

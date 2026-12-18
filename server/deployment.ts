@@ -19,7 +19,11 @@ export function serverEntryOptions(
     ...(singleUserHosted ? {
       host: env.OPENTV_HOST || '0.0.0.0',
       canAccessProject: () => true,
-      ...(publicOrigin ? { trustedOrigins: [publicOrigin] } : {}),
+      trustedOrigins: [
+        ...(publicOrigin ? [publicOrigin] : []),
+        'http://localhost:41730',
+        'http://127.0.0.1:41730',
+      ],
     } : {}),
   };
 }
