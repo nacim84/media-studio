@@ -112,7 +112,7 @@ Les routes principales comprennent :
 - skills/playbooks : `GET /api/skills` pour parcourir le catalogue des skills disponibles ; en mode hosted, les skills personnalisés et les opérations locales d’installation/import ne sont pas un mécanisme d’intégration pris en charge.
 - MCP : `GET /api/mcp/config` pour les informations de configuration du produit.
 
-La liste des exemples et chemins à jour est maintenue dans [`docs/PRODUCT_SPEC.md`](../docs/PRODUCT_SPEC.md), section « HTTP API & MCP Surface ». Les routes de paramètres, fournisseur, agent ou compte peuvent avoir des effets sensibles ; un consommateur ne doit appeler que celles dont il a besoin.
+La liste des exemples et chemins à jour est maintenue dans [`PRODUCT_SPEC.md`](./PRODUCT_SPEC.md), section « HTTP API & MCP Surface ». Les routes de paramètres, fournisseur, agent ou compte peuvent avoir des effets sensibles ; un consommateur ne doit appeler que celles dont il a besoin.
 
 ### 4.3 Opérations longues et jobs
 

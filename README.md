@@ -160,7 +160,7 @@ Set `NODE_USE_ENV_PROXY=1` on supported Node versions for proxy downloads.
 
 ### 5. Deploy on a VPS with Dokploy
 
-The repository includes [`docker-compose.vps.yml`](docker-compose.vps.yml), following the same Git → Docker Compose → Dokploy model used by MilBee. See the [Dokploy deployment guide](.docs/deployment-dokploy.md) and the [OpenTV integration contract](.docs/contrat-integration-opentv.md) for REST, MCP, browser, Docker-network, and SSH-tunnel access.
+The repository includes [`docker-compose.vps.yml`](docker-compose.vps.yml), following the same Git → Docker Compose → Dokploy model used by MilBee. See the [Dokploy deployment guide](docs/deployment-dokploy.md) and the [OpenTV integration contract](docs/contrat-integration-opentv.md) for REST, MCP, browser, Docker-network, and SSH-tunnel access.
 
 In Dokploy, create a Docker Compose service from this repository and inject the values from [`.env.example`](.env.example). At minimum configure:
 
