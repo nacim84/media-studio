@@ -1,8 +1,8 @@
 {
   "brand": {
-    "displayName": "Media Studio",
-    "candidateDisplayName": "Media Studio Candidate",
-    "shortName": "Media Studio",
+    "displayName": "OpenTV",
+    "candidateDisplayName": "OpenTV Candidate",
+    "shortName": "OpenTV",
     "slug": "opentv",
     "artifactPrefix": "OpenTV",
     "websiteUrl": "https://opendesign.tv",
