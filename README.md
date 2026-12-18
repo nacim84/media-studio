@@ -160,7 +160,7 @@ Set `NODE_USE_ENV_PROXY=1` on supported Node versions for proxy downloads.
 
 ### 5. Deploy on a VPS with Dokploy
 
-The repository includes [`docker-compose.yml`](docker-compose.yml), following the same Git → Docker Compose → Dokploy model used by MilBee. See the detailed [Dokploy deployment guide](.docs/deployment-dokploy.md).
+The repository includes [`docker-compose.vps.yml`](docker-compose.vps.yml), following the same Git → Docker Compose → Dokploy model used by MilBee. See the detailed [Dokploy deployment guide](.docs/deployment-dokploy.md).
 
 In Dokploy, create a Docker Compose service from this repository and inject the values from [`.env.example`](.env.example). At minimum configure:
 
@@ -170,7 +170,7 @@ In Dokploy, create a Docker Compose service from this repository and inject the 
 
 The Compose file keeps port `41730` internal, routes the domain through Dokploy's Traefik network, and persists projects, configuration, and the OpenTV runtime cache in named volumes. Do not mount project data from the Git checkout: Dokploy recreates that directory during deployments.
 
-The single-user hosted flag is intentionally enabled only by `docker-compose.yml`; a normal `npm start` remains loopback-only.
+The single-user hosted flag is intentionally enabled only by `docker-compose.vps.yml`; a normal `npm start` remains loopback-only.
 
 <a id="agent-wall"></a>
 

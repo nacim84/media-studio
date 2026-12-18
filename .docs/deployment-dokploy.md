@@ -15,13 +15,13 @@ OpenTV :41730
     └── /data/runtime   → volume opentv-runtime
 ```
 
-Le port `41730` reste interne au réseau Docker. Traefik fournit le domaine HTTPS, le certificat Let's Encrypt et l'authentification Basic Auth. Le mode hosted mono-utilisateur est activé uniquement par `docker-compose.yml`.
+Le port `41730` reste interne au réseau Docker. Traefik fournit le domaine HTTPS, le certificat Let's Encrypt et l'authentification Basic Auth. Le mode hosted mono-utilisateur est activé uniquement par `docker-compose.vps.yml`.
 
 ## Préparation Dokploy
 
 1. Créer une application **Docker Compose** depuis le dépôt GitHub.
 2. Sélectionner la branche `main`.
-3. Laisser Dokploy utiliser le fichier racine `docker-compose.yml`.
+3. Dans **Compose Path**, indiquer `/docker-compose.vps.yml` (comme pour MilBee).
 4. Vérifier que l'application rejoint le réseau externe `dokploy-network`.
 5. Ajouter les variables d'environnement dans Dokploy, sans les committer.
 6. Déployer l'application.
