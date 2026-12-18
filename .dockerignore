@@ -1,0 +1,18 @@
+.git
+.gitignore
+node_modules
+web/dist
+desktop/node_modules
+desktop/.stage
+*.log
+.env
+.env.*
+!.env.example
+coverage
+.tmp
+
+# Local caches and test artifacts
+.opentv
+OpenTVProjects
+playwright-report
+test-results

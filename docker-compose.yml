@@ -1,0 +1,65 @@
+# OpenTV production deployment for Dokploy.
+# Dokploy injects the values from its Environment tab into .env.
+# The service is intentionally not published with `ports`: Traefik is the only
+# public entry point and provides HTTPS plus the single-user Basic Auth gate.
+
+services:
+  opentv:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./.env
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      OPENTV_HOST: 0.0.0.0
+      OPENTV_HOSTED_SINGLE_USER: "1"
+      OPENTV_PUBLIC_ORIGIN: ${OPENTV_PUBLIC_ORIGIN:?OPENTV_PUBLIC_ORIGIN must be injected by Dokploy}
+      OPENTV_PROJECTS_DIR: /data/projects
+      OPENTV_CONFIG_PATH: /data/config/config.json
+      OPENTV_HOME: /data/runtime/.opentv
+      HOME: /data/runtime
+      FFMPEG_PATH: /usr/bin/ffmpeg
+      FFPROBE_PATH: /usr/bin/ffprobe
+      OPENTV_TELEMETRY: ${OPENTV_TELEMETRY:-0}
+    expose:
+      - "41730"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=dokploy-network"
+      - "traefik.http.routers.opentv-web.rule=Host(`${OPENTV_DOMAIN:?OPENTV_DOMAIN must be injected by Dokploy}`)"
+      - "traefik.http.routers.opentv-web.entrypoints=web"
+      - "traefik.http.routers.opentv-web.middlewares=redirect-to-https@file"
+      - "traefik.http.routers.opentv-web.service=opentv-svc"
+      - "traefik.http.routers.opentv-websecure.rule=Host(`${OPENTV_DOMAIN:?OPENTV_DOMAIN must be injected by Dokploy}`)"
+      - "traefik.http.routers.opentv-websecure.entrypoints=websecure"
+      - "traefik.http.routers.opentv-websecure.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.opentv-websecure.middlewares=opentv-auth"
+      - "traefik.http.routers.opentv-websecure.service=opentv-svc"
+      - "traefik.http.services.opentv-svc.loadbalancer.server.port=41730"
+      - "traefik.http.middlewares.opentv-auth.basicauth.users=${OPENTV_BASIC_AUTH_USERS:?OPENTV_BASIC_AUTH_USERS must be an htpasswd entry}"
+    volumes:
+      - opentv_config:/data/config
+      - opentv_projects:/data/projects
+      - opentv_runtime:/data/runtime
+    networks:
+      - opentv-net
+      - dokploy-network
+
+volumes:
+  opentv_config:
+    name: opentv-config
+  opentv_projects:
+    name: opentv-projects
+  opentv_runtime:
+    name: opentv-runtime
+
+networks:
+  opentv-net:
+    name: opentv-net
+    driver: bridge
+  dokploy-network:
+    external: true
+    name: dokploy-network

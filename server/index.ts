@@ -178,6 +178,7 @@ import { lazyRemake, mountLazyRemake } from './remake/lazy.ts';
 import { lazyInteractive, mountLazyInteractive } from './interactive/lazy.ts';
 import { HttpJobs, archiveDisposition, operationFailure, type JobLimits } from './workflows/http-jobs.ts';
 import { editorDimensions, editorRenderSettings } from './workflows/editor-render.ts';
+import { serverEntryOptions } from './deployment.ts';
 import { NodeValidationError, WorkflowExecutor } from './workflows/executor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -3861,8 +3862,7 @@ if (entryArg && path.resolve(entryArg) === path.resolve(__filename)) {
   monitorDesktopFaults();
   const env = process.env;
   const embedded = env.OPENTV_HOST === 'dsh' && !desktop;
-  // A DSH panel does not own the desktop's discovery file or installed hosts.
-  const starting = startServer({ initialProxy, writeRuntimeState: !embedded });
+  const starting = startServer(serverEntryOptions(env, desktop, embedded, initialProxy));
   const desktopShutdown = desktop
     ? watchDesktopParent(async () => (await starting).close(), () => {
       void starting.then(handle => handle.watcher.refresh(), () => {});
