@@ -109,6 +109,7 @@ Les routes principales comprennent :
 - modèles/fournisseurs : catalogue, estimation, configuration et test de fournisseurs ;
 - agents : sessions et messages ;
 - événements : `GET /api/events` (SSE) pour les mises à jour et progressions ;
+- skills/playbooks : `GET /api/skills` pour parcourir le catalogue des skills disponibles ; en mode hosted, les skills personnalisés et les opérations locales d’installation/import ne sont pas un mécanisme d’intégration pris en charge.
 - MCP : `GET /api/mcp/config` pour les informations de configuration du produit.
 
 La liste des exemples et chemins à jour est maintenue dans [`docs/PRODUCT_SPEC.md`](../docs/PRODUCT_SPEC.md), section « HTTP API & MCP Surface ». Les routes de paramètres, fournisseur, agent ou compte peuvent avoir des effets sensibles ; un consommateur ne doit appeler que celles dont il a besoin.
@@ -144,6 +145,14 @@ Ne pas supposer qu’une mutation est idempotente. Une répétition de POST peut
 - Le client doit utiliser un SDK MCP qui gère `initialize`, la négociation de version/capacités, les `Mcp-Session-Id`, les notifications, les réponses SSE et la fermeture/reconnexion de session.
 - Découvrir les outils avec `tools/list` et leurs schémas à l’exécution ; invoquer avec `tools/call`. Découvrir les ressources avec `resources/list` et `resources/read` si nécessaire. Ne pas figer le nombre d’outils ni reconstruire les arguments à partir de noms supposés.
 - Traiter le contenu de résultat MCP comme un résultat d’outil, et gérer explicitement les erreurs JSON-RPC et les erreurs métier.
+
+### Rôle des skills du dépôt
+
+Les fichiers `skills/<id>/SKILL.md` sont des **playbooks/instructions** pour guider un agent sur les méthodes de réalisation OpenTV : séquençage des outils, décisions de création, contraintes médias, modèles et garde-fous de coût/confirmation. Ils ne sont ni des microservices, ni des endpoints exécutables, ni une base de données. Le code exécutable reste dans les outils MCP et l’API.
+
+Pour un client MCP, les skills sont consommables comme ressources : découvrir `resources/list` (et le template `opentv://skills/{slug}`), puis lire les URI `opentv://skills/<slug>` par `resources/read`. Le serveur expose les skills officiels activés du catalogue embarqué ; ils sont inclus dans l’image et disponibles sans installer un skill dans MilBee. Les tools doivent quand même être découverts séparément avec `tools/list` : un playbook explique comment les orchestrer, il ne remplace pas leur schéma ni l’autorisation d’exécuter une action.
+
+En mode Dokploy hosted, l’intégration peut lire le catalogue via `GET /api/skills` et lire les playbooks MCP. L’import, l’installation et la gestion de skills personnalisés locaux ne sont pas pris en charge dans ce mode. Pour REST, les skills ne sont donc pas nécessaires pour appeler une route explicitement connue ; ils deviennent utiles lorsque l’intégration délègue à un agent le choix et l’enchaînement des outils.
 
 Le transport MCP HTTP fournit les outils créatifs OpenTV aux agents, dont les capacités de projet, canevas, génération et lecture. Le catalogue découvert auprès de l’instance est la référence pour cette version.
 
