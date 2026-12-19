@@ -101,6 +101,7 @@ const queueTranslations = {
 
 export const queueCopy: Record<Locale, typeof queueTranslations['zh-CN']> = {
   ...queueTranslations,
+  'fr-FR': queueTranslations['en-US'],
   'ja-JP': queueTranslations['en-US'],
   'ko-KR': queueTranslations['en-US'],
 };
@@ -198,6 +199,7 @@ const switchCopy = {
 
 export const videoOrders = {
   ...translations,
+  'fr-FR': translations['en-US'],
   'ja-JP': { ...translations['en-US'], ...switchCopy['ja-JP'] },
   'ko-KR': { ...translations['en-US'], ...switchCopy['ko-KR'] },
 };

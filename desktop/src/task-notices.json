@@ -5,6 +5,12 @@
     "partialOne": "Workflow partially failed (1 node failed)",
     "partial": "Workflow partially failed ({count} nodes failed)"
   },
+  "fr-FR": {
+    "completed": "Tâche terminée",
+    "error": "Échec de la tâche",
+    "partialOne": "Échec partiel du workflow (1 nœud en échec)",
+    "partial": "Échec partiel du workflow ({count} nœuds en échec)"
+  },
   "zh-CN": {
     "completed": "任务已完成",
     "error": "任务失败",

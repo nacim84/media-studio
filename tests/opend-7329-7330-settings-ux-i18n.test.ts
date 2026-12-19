@@ -265,7 +265,7 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
     assert.equal(formatLocalH3HardwareBadge(amdHw, 'zh-CN'), 'AMD Radeon RX 9060 XT · 16 GB 显存 · Vulkan');
     assert.equal(formatLocalH3HardwareBadge(amdHw, 'en-US'), 'AMD Radeon RX 9060 XT · 16 GB VRAM · Vulkan');
 
-    // 8. System requirements table localization across all 4 supported locales
+    // 8. System requirements table localization across all supported locales
     const reqExpectations = [
       { locale: 'zh-CN', title: '系统配置要求', specHeader: '配置项', minHeader: '最低（可运行）', recHeader: '推荐（流畅）', linuxTab: 'Linux / 远程' },
       { locale: 'en-US', title: 'System Requirements', specHeader: 'Component', minHeader: 'Minimum', recHeader: 'Recommended', linuxTab: 'Linux / Remote' },
@@ -401,7 +401,7 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
       });
       await page.waitForSelector('[data-testid="settings-modal"]', { timeout: 15_000 });
 
-      const switchThemeAndLocale = async (locale: 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR', theme: 'light' | 'dark') => {
+      const switchThemeAndLocale = async (locale: 'zh-CN' | 'en-US' | 'fr-FR' | 'ja-JP' | 'ko-KR', theme: 'light' | 'dark') => {
         await page.click('[data-testid="settings-nav-appearance"]');
         await page.waitForSelector(`[data-testid="settings-theme-${theme}"]`, { timeout: 5_000 });
         await page.click(`[data-testid="settings-theme-${theme}"]`);
@@ -424,7 +424,7 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
         );
       };
 
-      const runCase = async (locale: 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR', theme: 'light' | 'dark') => {
+      const runCase = async (locale: 'zh-CN' | 'en-US' | 'fr-FR' | 'ja-JP' | 'ko-KR', theme: 'light' | 'dark') => {
         const expected = LOCALE_EXPECTATIONS[locale === 'zh-CN' ? 'zh-CN' : 'en-US'];
         await switchThemeAndLocale(locale, theme);
 
@@ -565,6 +565,7 @@ describe('OPEND-7329 & OPEND-7330: Settings nav empty state & Local H3 i18n', ()
       // Live doctor report on host machine (zh-CN light & en-US dark)
       await runCase('zh-CN', 'light');
       await runCase('en-US', 'dark');
+      await runCase('fr-FR', 'light');
       // Settings navigation and H3 use English until their translations are available.
       await runCase('ja-JP', 'light');
       await runCase('ko-KR', 'dark');

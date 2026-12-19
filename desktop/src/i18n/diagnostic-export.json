@@ -5,6 +5,12 @@
     "redactedOnly": "Redacted only",
     "withDumps": "Include dumps"
   },
+  "fr-FR": {
+    "includeDumps": "Inclure les journaux de plantage bruts ?",
+    "dumpWarning": "Les données mémoire peuvent contenir des identifiants et du contenu de projet. Ne les partagez avec l’assistance qu’en privé.",
+    "redactedOnly": "Données expurgées uniquement",
+    "withDumps": "Inclure les journaux"
+  },
   "zh-CN": {
     "includeDumps": "是否包含原始崩溃转储？",
     "dumpWarning": "转储可能含账号凭据和项目内容。仅通过私密渠道发送给支持人员。",

@@ -44,4 +44,4 @@ const zh = {
   days: (n: number) => n + ' 天', off: (n: number) => (100 - n) / 10 + ' 折', concurrent: (n: number) => '并发 ' + n,
   promo: (percent: number, days: number) => '享 ' + days + ' 天' + (percent === 50 ? '五折' : ' ' + (100 - percent) / 10 + ' 折') + '，适用全部参数',
 };
-export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en };
+export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'fr-FR': en, 'ja-JP': en, 'ko-KR': en };

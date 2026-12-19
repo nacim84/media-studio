@@ -3,6 +3,10 @@
     "The graphics process keeps crashing. Disable hardware acceleration for the next launch only?",
     "Disable once"
   ],
+  "fr-FR": [
+    "The graphics process keeps crashing. Disable hardware acceleration for the next launch only?",
+    "Disable once"
+  ],
   "zh-CN": [
     "图形进程反复崩溃。是否仅在下次启动时禁用硬件加速？",
     "禁用一次"

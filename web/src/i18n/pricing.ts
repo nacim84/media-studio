@@ -1,6 +1,6 @@
 import type { Locale } from './locale';
 
-export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금' };
+export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'fr-FR': 'Tarifs', 'ja-JP': '料金', 'ko-KR': '요금' };
 
 const copy = {
   'zh-CN': {
@@ -145,12 +145,13 @@ const copy = {
   },
 };
 export function pricingText(locale: Locale): typeof copy['en-US'] {
-  return copy[locale];
+  return copy[locale as keyof typeof copy] ?? copy['en-US'];
 }
 
 export const pricingUnavailable = {
   'zh-CN': '无法打开套餐页面',
   'en-US': 'Cannot open pricing',
+  'fr-FR': 'Impossible d’ouvrir les tarifs',
   'ja-JP': '料金ページを開けません',
   'ko-KR': '요금 페이지를 열 수 없습니다.',
 };
@@ -167,7 +168,7 @@ const specs: Record<string, string[]> = {
 };
 
 export function localizedSpec(label: string, locale: Locale) {
-  if (locale === 'en-US') return label;
+  if (locale === 'en-US' || locale === 'fr-FR') return label;
   const index = { 'zh-CN': 0, 'ja-JP': 1, 'ko-KR': 2 }[locale];
   return label.split(' · ').map(part => specs[part.toLowerCase()]?.[index] ??
     part.replace(/^(\d+)s$/, locale === 'ko-KR' ? '$1초' : '$1秒')).join(' · ');
@@ -180,6 +181,7 @@ export function estimateUnit(locale: Locale, unit: string, clips: string, images
 export const workspaceUnavailable = {
   'zh-CN': '原工作区不可用，本次请求未发送。已提交的步骤可能计费。请在「设置 → 账号」确认工作区。',
   'en-US': 'The original workspace is unavailable. This request was not sent. Earlier steps may incur charges. Confirm the workspace in Settings → Account.',
+  'fr-FR': 'L’espace de travail d’origine est indisponible. Cette demande n’a pas été envoyée. Les étapes précédentes peuvent être facturées. Vérifiez l’espace dans Paramètres → Compte.',
   'ja-JP': '元のワークスペースが利用できないため、このリクエストは送信されませんでした。送信済みの処理には料金が発生する場合があります。「設定 → アカウント」でワークスペースを確認してください。',
   'ko-KR': '기존 워크스페이스를 사용할 수 없어 이번 요청은 전송되지 않았습니다. 이미 전송된 단계에는 요금이 부과될 수 있습니다. 설정 → 계정에서 워크스페이스를 확인하세요.',
 };

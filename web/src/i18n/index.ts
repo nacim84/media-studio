@@ -1,6 +1,7 @@
 import { jaStageActors, koStageActors } from './stage3d.ts';
 import { en as enBase } from './en.ts';
 import { zh as zhBase } from './zh.ts';
+import { fr as frBase } from './fr.ts';
 import { enCanvasDraft, zhCanvasDraft } from './canvas-draft.ts';
 import { openskydiveJa, voiceCompanionKo, voiceCompanionJa, openskydiveKo } from './openskydive.ts';
 import {
@@ -14,6 +15,7 @@ export type { Locale } from './locale.ts';
 
 const en = { ...enBase, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
 const zh = { ...zhBase, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner };
+const fr = { ...frBase, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
 export type TranslationDict = typeof zh;
 
 const jaNavigation = {
@@ -66,8 +68,8 @@ const ko = { ...en,
   mediaPreview: { original: '원본 미리보기', insertHint: '캔버스로 드래그하거나 +를 클릭하여 추가', add: '캔버스에 추가', saved: '저장됨', failed: '파일을 저장하지 못했습니다. 다시 시도해 주세요.' },
   ...koNavigation,
 } };
-const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko };
+const dictionaries = { 'zh-CN': zh, 'en-US': en, 'fr-FR': fr, 'ja-JP': ja, 'ko-KR': ko };
 export function getTranslations(locale: Locale): TranslationDict {
   return dictionaries[locale] as unknown as TranslationDict;
 }
-export { zh, en };
+export { zh, en, fr };

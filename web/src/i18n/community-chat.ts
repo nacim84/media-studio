@@ -19,6 +19,7 @@ export const communityChat = {
     open: '打开飞书入群',
   },
   'en-US': discord,
+  'fr-FR': discord,
   'ja-JP': {
     ...discord,
     title: 'OpenTV の Discord',

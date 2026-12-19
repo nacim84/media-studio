@@ -1,4 +1,4 @@
-export const locales = ['zh-CN', 'en-US', 'ja-JP', 'ko-KR'] as const;
+export const locales = ['zh-CN', 'en-US', 'fr-FR', 'ja-JP', 'ko-KR'] as const;
 export type Locale = typeof locales[number];
 export type LanguagePreference = Locale | 'system';
 
@@ -19,6 +19,15 @@ export function systemLocale(): Locale {
 export const languageNames: Record<Locale, string> = {
   'zh-CN': '简体中文',
   'en-US': 'English',
+  'fr-FR': 'Français',
+  'ja-JP': '日本語',
+  'ko-KR': '한국어',
+};
+
+export const languageShortNames: Record<Locale, string> = {
+  'zh-CN': '中文',
+  'en-US': 'EN',
+  'fr-FR': 'FR',
   'ja-JP': '日本語',
   'ko-KR': '한국어',
 };
@@ -26,6 +35,7 @@ export const languageNames: Record<Locale, string> = {
 export const systemLanguageLabel: Record<Locale, string> = {
   'zh-CN': '跟随系统',
   'en-US': 'System',
+  'fr-FR': 'Système',
   'ja-JP': 'システム設定',
   'ko-KR': '시스템 설정',
 };

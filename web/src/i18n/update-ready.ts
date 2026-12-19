@@ -18,6 +18,12 @@ const text = {
     status: (version: string) => `Version ${version} is ready to install`,
     region: 'App update',
   },
+  'fr-FR': {
+    title: (version: string) => `${BRAND.displayName} ${version} est prêt`,
+    body: 'Redémarrez pour terminer la mise à jour. Le canevas sera enregistré avant le redémarrage.',
+    restart: 'Redémarrer et mettre à jour', later: 'Plus tard',
+    status: (version: string) => `La version ${version} est prête à être installée`, region: 'Mise à jour de l’application',
+  },
   'ja-JP': {
     title: (version: string) => `${BRAND.displayName} ${version} の準備ができました`,
     body: '再起動すると更新が完了します。キャンバスは先に保存され、生成やエージェントの実行中は待つよう案内されます。',

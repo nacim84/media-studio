@@ -8,6 +8,7 @@ export function resolveNativeLocale(locale: UiLocale, system: () => string): Nat
   if (locale !== 'system') return locale;
   switch (system().toLowerCase().split(/[-_]/)[0]) {
     case 'zh': return 'zh-CN';
+    case 'fr': return 'fr-FR';
     case 'ja': return 'ja-JP';
     case 'ko': return 'ko-KR';
     default: return 'en-US';
@@ -16,7 +17,7 @@ export function resolveNativeLocale(locale: UiLocale, system: () => string): Nat
 
 const { displayName } = BRAND;
 
-export const nativeStrings = {
+const nativeStringTranslations = {
   'en-US': {
     saveAs: saveAs['en-US'],
     starting: 'Starting…',
@@ -397,4 +398,9 @@ export const nativeStrings = {
     later: '나중에를 선택하면 종료 시 자동으로 업데이트됩니다.',
     restartButtons: ['지금 다시 시작', '나중에'],
   },
+};
+
+export const nativeStrings = {
+  ...nativeStringTranslations,
+  'fr-FR': nativeStringTranslations['en-US'],
 };

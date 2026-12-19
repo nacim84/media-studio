@@ -48,18 +48,19 @@ const zhFallbacks: Array<[RegExp, string]> = [
 ];
 
 export function templateMediaMessage(raw: string, locale: Locale) {
-  if (/source\s+asset\s+not\s+found/i.test(raw)) return messages[locale].source;
+  const localizedMessages = messages[locale as keyof typeof messages] ?? messages['en-US'];
+  if (/source\s+asset\s+not\s+found/i.test(raw)) return localizedMessages.source;
   if (/uploaded\s+file\s+(exceeds|cannot\s+be\s+empty)|missing\s+file\s+in\s+multipart|missing\s+dataBase64/i.test(raw)) {
-    return messages[locale].upload;
+    return localizedMessages.upload;
   }
-  if (/cannot\s+delete\s+built-in\s+workflow\s+template/i.test(raw)) return messages[locale].builtIn;
-  if (/template\s+name\s+is\s+required/i.test(raw)) return messages[locale].name;
-  if (/^Invalid archive: contains \d+ project folders/.test(raw)) return messages[locale].archive;
+  if (/cannot\s+delete\s+built-in\s+workflow\s+template/i.test(raw)) return localizedMessages.builtIn;
+  if (/template\s+name\s+is\s+required/i.test(raw)) return localizedMessages.name;
+  if (/^Invalid archive: contains \d+ project folders/.test(raw)) return localizedMessages.archive;
   if (locale === 'zh-CN') {
     for (const [pattern, text] of zhFallbacks) if (pattern.test(raw)) return text;
   }
-  if (/template\s+not\s+found/i.test(raw)) return messages[locale].missing;
+  if (/template\s+not\s+found/i.test(raw)) return localizedMessages.missing;
   const key = (Object.keys(templateMediaErrors) as Array<keyof typeof templateMediaErrors>)
     .find(key => templateMediaErrors[key] === raw);
-  return key && messages[locale][key];
+  return key && localizedMessages[key];
 }

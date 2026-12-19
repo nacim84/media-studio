@@ -25,4 +25,4 @@ const copy = {
   },
 };
 
-export const membership = { ...copy, 'ja-JP': copy['en-US'], 'ko-KR': copy['en-US'] };
+export const membership = { ...copy, 'fr-FR': copy['en-US'], 'ja-JP': copy['en-US'], 'ko-KR': copy['en-US'] };

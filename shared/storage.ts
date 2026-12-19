@@ -33,6 +33,15 @@ export const storageText = {
     hint: 'Projects include only the local projects folder. Cleanup skips links and unrecognized files.',
     warning: 'This cannot be undone.', modelWarning: 'This deletes local MiniMax H3 and OpenSkydive model files. Download them again to use them. Linked and custom model folders are preserved.',
   },
+  'fr-FR': {
+    ...updateCacheText['en-US'],
+    title: 'Stockage et cache', projects: 'Projets et médias', models: 'Modèles locaux MiniMax H3 et OpenSkydive', templates: 'Caches des modèles',
+    vision: 'Cache de détection des visages', logs: 'Journaux de l’application et de H3', crashes: 'Rapports de plantage',
+    refresh: 'Actualiser', open: 'Ouvrir le dossier', cancel: 'Annuler', clean: 'Effacer', remove: 'Supprimer les modèles', scanning: 'Calcul du stockage…',
+    partial: 'Certains fichiers sont protégés ou illisibles', failure: 'Opération inachevée. Arrêtez les tâches des modèles locaux, actualisez puis réessayez.',
+    hint: 'Seul le dossier local des projets est comptabilisé. Les liens et fichiers non reconnus sont ignorés.',
+    warning: 'Cette action est irréversible.', modelWarning: 'Les fichiers locaux des modèles MiniMax H3 et OpenSkydive seront supprimés. Ils devront être téléchargés à nouveau. Les dossiers liés ou personnalisés seront conservés.',
+  },
   'ja-JP': {
     ...updateCacheText['ja-JP'],
     title: 'ストレージとキャッシュ', projects: 'プロジェクトとメディア', models: 'MiniMax H3 と OpenSkydive のローカル重み', templates: 'テンプレートパッケージ',

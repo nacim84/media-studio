@@ -4,6 +4,11 @@
     "detail": "Quit {app}, drag it to a writable Applications folder, then reopen it there and check for updates.",
     "finishingUpdate": "Finishing update…"
   },
+  "fr-FR": {
+    "title": "Move {app} to Applications to update",
+    "detail": "Quit {app}, drag it to a writable Applications folder, then reopen it there and check for updates.",
+    "finishingUpdate": "Finishing update…"
+  },
   "zh-CN": {
     "title": "请将 {app} 移到“应用程序”以更新",
     "detail": "请退出 {app}，将它拖到有写入权限的“应用程序”文件夹，再从那里打开并检查更新。",

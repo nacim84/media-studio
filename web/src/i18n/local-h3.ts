@@ -37,7 +37,7 @@ export interface LocalH3SystemRequirementsCopy {
   cloudNote: string;
 }
 
-const LOCAL_H3_SYSTEM_REQUIREMENTS: Record<Locale, LocalH3SystemRequirementsCopy> = {
+const LOCAL_H3_SYSTEM_REQUIREMENTS: Partial<Record<Locale, LocalH3SystemRequirementsCopy>> = {
   'zh-CN': {
     title: '系统配置要求',
     currentBadge: '当前',
@@ -246,9 +246,9 @@ const LOCAL_H3_SYSTEM_REQUIREMENTS: Record<Locale, LocalH3SystemRequirementsCopy
 
 export function getLocalH3SystemRequirementsCopy(locale?: string): LocalH3SystemRequirementsCopy {
   if (locale && locale in LOCAL_H3_SYSTEM_REQUIREMENTS) {
-    return LOCAL_H3_SYSTEM_REQUIREMENTS[locale as Locale];
+    return LOCAL_H3_SYSTEM_REQUIREMENTS[locale as Locale] ?? LOCAL_H3_SYSTEM_REQUIREMENTS['en-US']!;
   }
-  return LOCAL_H3_SYSTEM_REQUIREMENTS['en-US'];
+  return LOCAL_H3_SYSTEM_REQUIREMENTS['en-US']!;
 }
 
 const VALID_RECOMMENDATION_CODES = new Set<LocalH3RecommendationCode>([
@@ -511,7 +511,7 @@ export interface LocalH3EngineModeCopy {
   oneClickDownloadCta: string;
 }
 
-const LOCAL_H3_ENGINE_MODE_COPY: Record<Locale, LocalH3EngineModeCopy> = {
+const LOCAL_H3_ENGINE_MODE_COPY: Partial<Record<Locale, LocalH3EngineModeCopy>> = {
   'zh-CN': {
     sectionTitle: '推理引擎模式',
     standardTabMac: '标准 · Metal h3.c',
@@ -596,9 +596,9 @@ const LOCAL_H3_ENGINE_MODE_COPY: Record<Locale, LocalH3EngineModeCopy> = {
 
 export function getLocalH3EngineModeCopy(locale?: string): LocalH3EngineModeCopy {
   if (locale && locale in LOCAL_H3_ENGINE_MODE_COPY) {
-    return LOCAL_H3_ENGINE_MODE_COPY[locale as Locale];
+    return LOCAL_H3_ENGINE_MODE_COPY[locale as Locale] ?? LOCAL_H3_ENGINE_MODE_COPY['en-US']!;
   }
-  return LOCAL_H3_ENGINE_MODE_COPY['en-US'];
+  return LOCAL_H3_ENGINE_MODE_COPY['en-US']!;
 }
 
 export function formatLocalH3NcnnGuidance(
@@ -640,7 +640,7 @@ export interface LocalH3ExternalServerCopy {
   presetComfy: string;
 }
 
-const LOCAL_H3_EXTERNAL_SERVER_COPY: Record<Locale, LocalH3ExternalServerCopy> = {
+const LOCAL_H3_EXTERNAL_SERVER_COPY: Partial<Record<Locale, LocalH3ExternalServerCopy>> = {
   'zh-CN': {
     title: '连接已有本地 / 局域网服务（BYO）',
     badge: 'Tela / SGLang / ComfyUI',
@@ -721,7 +721,7 @@ const LOCAL_H3_EXTERNAL_SERVER_COPY: Record<Locale, LocalH3ExternalServerCopy> =
 
 export function getLocalH3ExternalServerCopy(locale?: string): LocalH3ExternalServerCopy {
   if (locale && locale in LOCAL_H3_EXTERNAL_SERVER_COPY) {
-    return LOCAL_H3_EXTERNAL_SERVER_COPY[locale as Locale];
+    return LOCAL_H3_EXTERNAL_SERVER_COPY[locale as Locale] ?? LOCAL_H3_EXTERNAL_SERVER_COPY['en-US']!;
   }
-  return LOCAL_H3_EXTERNAL_SERVER_COPY['en-US'];
+  return LOCAL_H3_EXTERNAL_SERVER_COPY['en-US']!;
 }

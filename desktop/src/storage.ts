@@ -228,7 +228,7 @@ export async function manageStorage(storage: Storage, command: StorageCommand, g
     if (!trusted()) return false;
     if (group === 'updates' && !storage.paths.updates?.canClean()) throw new Error('Update busy');
     const locale = currentLocale();
-    const t = storageText[locale];
+    const t = storageText[locale as keyof typeof storageText] ?? storageText['en-US'];
     const action = group === 'models' ? t.remove : t.clean;
     const result = await showMessageBox({
       title: BRAND.displayName, type: 'info',

@@ -1,9 +1,9 @@
-import { languageNames, locales, systemLanguageLabel, type LanguagePreference } from '../../i18n/locale';
+import { languageNames, languageShortNames, locales, systemLanguageLabel, type LanguagePreference } from '../../i18n/locale';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import { SelectDropdown } from './SelectDropdown';
 
-const languages = locales.map(value => ({ value, label: languageNames[value] }));
+const languages = locales.map(value => ({ value, label: languageNames[value], shortLabel: languageShortNames[value] }));
 
 export function LanguageSelect({ compact = false }: { compact?: boolean }) {
   const standalone = useAppStore(s => s.standalone);
