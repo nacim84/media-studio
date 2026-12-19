@@ -50,6 +50,7 @@ services:
     networks:
       - opentv-net
       - dokploy-network
+      - opentv-bifrost
 
 volumes:
   opentv_config:
@@ -66,3 +67,6 @@ networks:
   dokploy-network:
     external: true
     name: dokploy-network
+  opentv-bifrost:
+    external: true
+    name: opentv-bifrost

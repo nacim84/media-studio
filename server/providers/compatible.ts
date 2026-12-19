@@ -223,18 +223,21 @@ function arkVideoFeatures(model: string, custom?: ModelDescriptor) {
 
 const standardVoices = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'];
 const miniVoices = [...standardVoices, 'ballad', 'verse', 'marin', 'cedar'];
-const nonSpeech = /whisper|transcrib|transcription|recognition|(?:^|[-_/])(?:asr|stt|realtime)(?:[-_/]|$)|seed-audio|gpt-(?:4o-)?audio/i;
+const nonSpeech = /whisper|transcrib|transcription|recognition|scribe|sound-effect|sound_effect|sound-generation|text[-_]to[-_]sound|(?:^|[-_/])(?:asr|stt|realtime|sfx|music)(?:[-_/]|$)|seed-audio|gpt-(?:4o-)?audio/i;
+const elevenLabsTtsModel = /^(?:elevenlabs\/)?(?:eleven_(?:multilingual|flash|turbo)_v\d+(?:_\d+)?|eleven_v\d+(?:_turbo)?)(?:$|[/:])/i;
 
 function speechFeatures(id: string, ark: boolean, custom?: ModelDescriptor): Partial<ModelDescriptor> {
   const voices = /^tts-1(?:-hd)?$/.test(id) ? standardVoices
     : /^gpt-4o-mini-tts(?:-2025-12-15)?$/.test(id) ? miniVoices : undefined;
   const declared = custom?.categories.includes('TEXT-TO-SPEECH') || custom?.supportedModes?.includes('text-to-speech');
-  if (ark || nonSpeech.test(id) || (!voices && !declared)) {
+  const elevenLabsTts = elevenLabsTtsModel.test(id);
+  if (ark || nonSpeech.test(id) || (!voices && !declared && !elevenLabsTts)) {
     const reason = 'No compatible TTS endpoint. 此模型不支持当前渠道的语音合成（TTS），请选择可用模型。';
     return { available: false, categories: [], supportedModes: [], disabledReason: reason, unavailableReason: reason };
   }
   return {
     categories: ['TEXT-TO-SPEECH'], supportedModes: ['text-to-speech'],
+    ...(elevenLabsTts && { capabilities: { ...custom?.capabilities, acceptsVoiceId: true, voiceRequired: true } }),
     ...(voices && !custom?.capabilities?.voices?.length && !custom?.capabilities?.defaultVoice && {
       capabilities: { ...custom?.capabilities, voices: [...voices], defaultVoice: 'alloy' },
     }),
@@ -282,7 +285,7 @@ export async function listCompatibleModels(opts: CatalogRequest & {
       if (!id || results.has(id)) continue;
       const lower = id.toLowerCase();
       const video = isArkVideoModel(opts.providerId, opts.baseUrl, id) ? arkVideoFeatures(id) : undefined;
-      const modality = video ? 'video' : /tts|speech|audio/.test(lower) || nonSpeech.test(id)
+      const modality = video ? 'video' : /tts|speech|audio|^elevenlabs\//.test(lower) || nonSpeech.test(id) || elevenLabsTtsModel.test(id)
         ? 'audio'
         : /dall-e|image|flux|sdxl|gpt-image|(?:^|\/)(?:doubao-)?seedream(?:[-.]|$)/.test(lower)
           ? 'image'

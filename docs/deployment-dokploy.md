@@ -30,6 +30,7 @@ Le VPS Dokploy doit fournir :
 
 - Docker et Docker Compose ;
 - le réseau externe overlay `dokploy-network` ;
+- le réseau externe dédié `opentv-bifrost`, partagé uniquement entre OpenTV et Bifrost pour le TTS ;
 - Traefik avec les entrypoints `web` et `websecure` ;
 - le resolver TLS `letsencrypt` ;
 - le middleware de redirection `redirect-to-https@file`.
@@ -94,6 +95,20 @@ docker exec <conteneur> codex login status
 ```
 
 Le nom du conteneur peut varier : le retrouver avec `docker ps`. La session est conservée dans le volume `opentv-runtime` et reste disponible après recréation du conteneur. Codex tourne dans le conteneur, sous l'utilisateur `opentv`, et travaille avec les projets accessibles à OpenTV ; il ne s'agit pas d'un LLM fournisseur à ajouter dans `OPENTV_BASIC_AUTH_USERS`.
+
+## ElevenLabs TTS via Bifrost
+
+Le VPS peut router la synthèse ElevenLabs via le service Bifrost existant au lieu d'AtlasCloud. La clé ElevenLabs amont se configure dans Bifrost ; Nebius ne fournit pas de TTS. Le réseau dédié `opentv-bifrost` permet la communication entre les deux conteneurs sans rattacher OpenTV au réseau plus large `chat-pro-net`.
+
+1. Créer une fois le réseau Docker privé sur le VPS : `docker network create opentv-bifrost`.
+2. Dans le Compose Dokploy de Bifrost, rattacher le service `bifrost` au réseau externe `opentv-bifrost` (en conservant ses réseaux existants), puis redéployer Bifrost.
+3. Dans Bifrost, configurer le provider ElevenLabs avec sa clé API amont, puis créer une clé virtuelle (`sk-bf-…`) autorisée à utiliser le modèle TTS ElevenLabs.
+4. Dans OpenTV, ouvrir **Settings → Model Providers → Add provider** et configurer un fournisseur OpenAI-compatible :
+   - Base URL : `http://bifrost:8080/v1`
+   - API key : la clé virtuelle Bifrost (pas la clé API ElevenLabs amont)
+5. Tester la connexion et actualiser les modèles. Choisir un modèle TTS ElevenLabs affiché et saisir un ID de voix autorisé par le compte ElevenLabs.
+
+Le nom d'hôte `bifrost` est résolu sur le réseau Docker dédié. OpenTV envoie la requête TTS à `/v1/audio/speech` sur Bifrost ; seul Bifrost appelle ElevenLabs. Ne pas exposer le port `8080` sur Internet. AtlasCloud peut rester configuré pour les autres modèles média.
 
 ## Accès via tunnel SSH
 
