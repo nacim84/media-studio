@@ -1869,7 +1869,7 @@ exec sleep 30`);
         mod.trackEvent('   ');
         assert.deepEqual(lensMod.events, []);
         assert.equal(lensMod.browserLocales.at(-1), 'ja-JP');
-        for (const locale of ['ko-KR', 'zh-CN', 'en-US']) {
+        for (const locale of ['ko-KR', 'zh-CN', 'en-US', 'fr-FR']) {
           mod.syncTrackingLocale(locale);
           assert.equal(lensMod.browserLocales.at(-1), locale);
         }
@@ -1896,8 +1896,8 @@ exec sleep 30`);
           page: auto.properties.page, locale: auto.properties.locale, calls: ipcCalls,
           custom: auto.context.custom, pageLocale: auto.context.page.locale,
         }, {
-          page: 'plugins', locale: 'en-US', calls: clearOnDisable ? 0 : 1,
-          custom: { app: 'opentv', ...(clearOnDisable ? {} : join) }, pageLocale: 'en-US',
+          page: 'plugins', locale: 'fr-FR', calls: clearOnDisable ? 0 : 1,
+          custom: { app: 'opentv', ...(clearOnDisable ? {} : join) }, pageLocale: 'fr-FR',
         });
         const draft = { type: 'capture', event: 'page_view', context: {} };
         const stampedDraft = beforeSend({ ...draft, properties: { area: 'test', prompt: 'SECRET_MUST_STRIP' } });

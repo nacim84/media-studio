@@ -1114,6 +1114,8 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
         await page.waitForSelector('[data-testid="locale-zh-btn"]', { visible: true });
         await page.click('[data-testid="locale-zh-btn"]');
         await page.waitForFunction(() => document.documentElement.dataset.nativeLocale === 'zh-CN');
+        await page.click('[data-testid="locale-fr-btn"]');
+        await page.waitForFunction(() => document.documentElement.dataset.nativeLocale === 'fr-FR');
 
         // The preference stays on System while the resolved language changes.
         await page.evaluateOnNewDocument(() => {

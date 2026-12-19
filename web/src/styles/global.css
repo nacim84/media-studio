@@ -3963,7 +3963,7 @@ svg.otv-subtle {
   background: var(--otv-nav-hover);
 }
 
-.otv-locale-segment-btn.active {
+.otv-locale-segment[data-active-locale='zh-CN'] [data-locale-option='zh-CN'], .otv-locale-segment[data-active-locale='fr-FR'] [data-locale-option='fr-FR'], .otv-locale-segment[data-active-locale='en-US'] [data-locale-option='en-US'] {
   background: var(--otv-nav-selected);
   color: var(--od-strong);
   font-weight: 600;

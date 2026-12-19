@@ -356,28 +356,43 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                   <RiTranslate2 size={14} aria-hidden="true" />
                   <span>{t.app.language}</span>
                 </span>
-                <div className="otv-locale-segment" role="group" aria-label={t.app.language}>
+                <div className="otv-locale-segment" role="group" aria-label={t.app.language} data-active-locale={locale}>
                   <Button
                     type="button"
                     variant="plain"
-                    className={`otv-locale-segment-btn ${locale === 'zh-CN' ? 'active' : ''}`}
+                    className="otv-locale-segment-btn"
                     onClick={() => {
                       trackUiClick('sidebar', 'switch_locale', { option_value: 'zh-CN' });
                       setLocale('zh-CN');
                     }}
                     data-testid="locale-zh-btn"
+                    data-locale-option="zh-CN"
                   >
                     中文
                   </Button>
                   <Button
                     type="button"
                     variant="plain"
-                    className={`otv-locale-segment-btn ${locale === 'en-US' ? 'active' : ''}`}
+                    className="otv-locale-segment-btn"
+                    onClick={() => {
+                      trackUiClick('sidebar', 'switch_locale', { option_value: 'fr-FR' });
+                      setLocale('fr-FR');
+                    }}
+                    data-testid="locale-fr-btn"
+                    data-locale-option="fr-FR"
+                  >
+                    FR
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="plain"
+                    className="otv-locale-segment-btn"
                     onClick={() => {
                       trackUiClick('sidebar', 'switch_locale', { option_value: 'en-US' });
                       setLocale('en-US');
                     }}
                     data-testid="locale-en-btn"
+                    data-locale-option="en-US"
                   >
                     EN
                   </Button>
