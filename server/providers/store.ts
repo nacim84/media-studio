@@ -28,7 +28,7 @@ import {
   openProvider, sealProvider, unreadableKeyMessage, type SecretBox,
 } from './desktop-secrets.ts';
 import { withProviderConfigLock } from './config-lock.ts';
-import { mergedOpenSkydivePosition, normalizeDefaultAgent, onlyOpenSkydivePosition, openSkydivePositionSetting, validPermissionMode, withOpenSkydivePosition } from './user-settings.ts';
+import { agentResponseLanguageSetting, mergedOpenSkydivePosition, normalizeAgentResponseLanguage, normalizeDefaultAgent, onlyOpenSkydivePosition, openSkydivePositionSetting, validPermissionMode, withOpenSkydivePosition } from './user-settings.ts';
 import { readLocalEnvValues, resolveIsolatedDesktopHome, resolveOpenTvConfigPath } from '../config-path.ts';
 import {
   atlasUpscalerForNode,
@@ -943,6 +943,7 @@ export class ProviderService {
     const uiPrefs = unreadable ? {} : extractConfigUiPreferences(cfg);
     return {
       defaultAgent: normalizeDefaultAgent(s.defaultAgent),
+      agentResponseLanguage: normalizeAgentResponseLanguage(s.agentResponseLanguage),
       defaultModels: effectiveModelDefaults(s.defaultModels),
       permissionMode: validPermissionMode(s.permissionMode) ?? 'auto',
       followUpBehavior: s.followUpBehavior ?? 'steer',
@@ -960,7 +961,6 @@ export class ProviderService {
     const { config } = await this.readConfigFileState();
     return configuredModelDefaults(config.settings?.defaultModels, config.explicitModelDefaults);
   }
-
   async getUserSettings(): Promise<UserSettingsConfig> {
     const { config: cfg, unreadable } = await this.readConfigFileState();
     return this.buildUserSettingsFromConfig(cfg, unreadable);
@@ -999,7 +999,7 @@ export class ProviderService {
       return this.getUserSettings();
     }
     const hasNonUiPatchFields = [
-      patch.defaultAgent, patch.defaultModels, patch.permissionMode, patch.followUpBehavior,
+      patch.defaultAgent, patch.agentResponseLanguage, patch.defaultModels, patch.permissionMode, patch.followUpBehavior,
       patch.autoGenerateMultimodal, patch.telemetryEnabled, patch.diagnosticsEnabled, patch.defaultAspectRatio,
       patch.defaultResolution, patch.customAgentModels,
     ].some(value => value !== undefined);
@@ -1038,7 +1038,7 @@ export class ProviderService {
 
       const prior = telemetryConsent(cfg.settings, unreadable);
       const merged: UserSettingsConfig = {
-        defaultAgent: normalizeDefaultAgent(patch.defaultAgent ?? prev.defaultAgent),
+        defaultAgent: normalizeDefaultAgent(patch.defaultAgent ?? prev.defaultAgent), ...agentResponseLanguageSetting(patch.agentResponseLanguage, prev.agentResponseLanguage),
         defaultModels: effectiveModelDefaults(prev.defaultModels, patch.defaultModels),
         permissionMode: validPermissionMode(patch.permissionMode) ?? validPermissionMode(prev.permissionMode) ?? 'auto',
         followUpBehavior: patch.followUpBehavior ?? prev.followUpBehavior ?? 'steer',

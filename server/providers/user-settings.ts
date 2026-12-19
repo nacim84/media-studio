@@ -1,6 +1,12 @@
 import { defaultAgentId, normalizeAgentId } from '../../shared/agent-selection.ts';
+import { normalizeAgentResponseLanguage } from '../../shared/agent-response-language.ts';
+export { normalizeAgentResponseLanguage };
 import { parseOpenSkydivePosition } from '../../shared/openskydive-position.ts';
 import type { UserSettingsConfig } from '../../shared/types.ts';
+
+export function agentResponseLanguageSetting(patch: unknown, previous: unknown) {
+  return { agentResponseLanguage: patch === 'fr' || patch === 'en' ? patch : normalizeAgentResponseLanguage(previous) };
+}
 
 export function validPermissionMode(value: unknown) {
   return value === 'auto' || value === 'on-request' ? value : undefined;

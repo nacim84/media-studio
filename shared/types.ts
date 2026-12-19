@@ -812,7 +812,7 @@ export interface UserSettingsConfig extends TelemetryPreferences {
     video?: string;
     audio?: string;
   };
-  followUpBehavior?: 'steer' | 'queue';
+  followUpBehavior?: 'steer' | 'queue'; agentResponseLanguage?: 'fr' | 'en';
   permissionMode?: AgentPermissionMode;
   autoGenerateMultimodal?: boolean;
   defaultAspectRatio?: AspectRatio;

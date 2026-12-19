@@ -120,7 +120,7 @@ import {
 import { AgentSettingsConflict, compactDecisions, resolveTurnDecisions } from './turn-decisions.ts';
 import { canvasWrites, computeStructuralCanvasRevision, TurnGuard } from './turn-guard.ts';
 import { portraitChecks, summarizeNode } from './model-context.ts';
-import { buildTurnContext, TURN_GUIDANCE } from './turn-context.ts';
+import { appendAgentResponseLanguage, buildTurnContext, TURN_GUIDANCE } from './turn-context.ts';
 import { buildDshHeadlessArgs, parseDshOutputLine } from './dsh-recovery.ts';
 import { resolveTrackingBillingRoute, type TrackingBillingRoute } from '../../shared/tracking-config.ts';
 import type { OpenTvTracker, RequestTrackingContext } from '../tracking.ts';
@@ -2117,13 +2117,13 @@ ${choiceHint}
 
 请在完成步骤后用镜头或节点名称简明汇报实际产出与下一步建议。`;
 
-    if (!adaptation) return systemPrompt;
+    if (!adaptation) return appendAgentResponseLanguage(systemPrompt, (await this.providers.getUserSettings()).agentResponseLanguage);
     const sop = loadCreativeSopBundle();
-    return [
+    return appendAgentResponseLanguage([
       systemPrompt,
       'For adaptation work inspect the canvas and model capabilities first. Preserve completed takes and user choices. For review requests only give feedback.',
       sop.breakdownSop, sop.screenwritingSop, sop.directorSop,
-    ].join('\n');
+    ].join('\n'), (await this.providers.getUserSettings()).agentResponseLanguage);
   }
 
   private async getMutableSession(projectId: string, sessionId: string): Promise<AgentSession | null> {

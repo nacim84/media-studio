@@ -1,6 +1,7 @@
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
 import { OPENTV_GITHUB_REPOSITORY } from '../../utils/githubRepository';
 import { BRAND } from '@shared/brand';
+import { AgentResponseLanguageSetting } from './AgentResponseLanguageSetting';
 import { TelemetrySettings } from './TelemetrySettings';
 import { UpdateStatusLine } from '../updates/UpdateStatusLine';
 import { StoragePanel } from './StoragePanel';
@@ -62,7 +63,6 @@ import { LazyStyle } from '../common/LazyStyle';
 import settingsCss from '@/components/settings/settingsStyles';
 import { SettingsNavRail } from './SettingsNavRail';
 import { sendUpdateReadyAction, updateReadyText, useUpdateReady } from '../updates/updateReady';
-
 export function SettingsCenter() {
   const locale = useAppStore((s) => s.locale);
   const t = useI18n();
@@ -805,8 +805,8 @@ export function SettingsCenter() {
                   }}
                 />
               </div>
+              <AgentResponseLanguageSetting />
             </div>
-
             {/* Default Models Card */}
             <div className="otv-sc-card">
               <div className="otv-sc-card-head">
