@@ -20,6 +20,7 @@ services:
       OPENTV_PROJECTS_DIR: /data/projects
       OPENTV_CONFIG_PATH: /data/config/config.json
       OPENTV_HOME: /data/runtime/.opentv
+      CODEX_HOME: /data/runtime/.codex
       HOME: /data/runtime
       FFMPEG_PATH: /usr/bin/ffmpeg
       FFPROBE_PATH: /usr/bin/ffprobe

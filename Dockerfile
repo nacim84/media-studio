@@ -23,6 +23,7 @@ FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     HOME=/data/runtime \
     OPENTV_HOME=/data/runtime/.opentv \
+    CODEX_HOME=/data/runtime/.codex \
     OPENTV_PROJECTS_DIR=/data/projects \
     OPENTV_CONFIG_PATH=/data/config/config.json \
     OPENTV_HOST=0.0.0.0 \
@@ -35,6 +36,7 @@ WORKDIR /app
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates ffmpeg curl \
   && rm -rf /var/lib/apt/lists/* \
+  && npm install --global --no-audit --no-fund @openai/codex@0.179.0 \
   && useradd --system --uid 10001 --create-home --home-dir /data/runtime opentv \
   && mkdir -p /data/config /data/projects /data/runtime \
   && chown -R opentv:opentv /data

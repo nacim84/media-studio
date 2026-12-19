@@ -170,7 +170,7 @@ In Dokploy, create a Docker Compose service from this repository and inject the 
 
 The Compose file keeps port `41730` private by binding it only to VPS loopback for SSH tunneling, routes the public domain through Dokploy's Traefik network, and persists projects, configuration, and the OpenTV runtime cache in named volumes. Do not mount project data from the Git checkout: Dokploy recreates that directory during deployments.
 
-The single-user hosted flag is intentionally enabled only by `docker-compose.vps.yml`; a normal `npm start` remains loopback-only.
+The single-user hosted flag is intentionally enabled only by `docker-compose.vps.yml`; a normal `npm start` remains loopback-only. The VPS image includes the Codex CLI agent; authenticate it with device login as described in the [Dokploy guide](docs/deployment-dokploy.md). ElevenLabs text-to-speech models are available through the configured AtlasCloud provider (`ATLASCLOUD_API_KEY`).
 
 <a id="agent-wall"></a>
 

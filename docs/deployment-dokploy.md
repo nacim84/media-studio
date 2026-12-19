@@ -73,9 +73,27 @@ Ne pas monter un dossier de projet depuis le checkout Git. Les volumes suivants 
 
 - `opentv-config` : configuration persistante ;
 - `opentv-projects` : projets, médias et exports ;
-- `opentv-runtime` : cache et fichiers runtime sous `~/.opentv`.
+- `opentv-runtime` : cache et fichiers runtime sous `~/.opentv`, ainsi que l'authentification Codex CLI (`/data/runtime/.codex`).
 
-Une nouvelle image peut être reconstruite sans perdre les projets.
+Une nouvelle image peut être reconstruite sans perdre les projets ni la session Codex.
+
+## Codex CLI sur le VPS
+
+L'image OpenTV inclut Codex CLI. Après le premier déploiement ou une mise à jour de l'image, authentifier Codex depuis le VPS avec le flux par code d'appareil :
+
+```bash
+docker ps --filter label=com.docker.compose.service=opentv
+# Remplacer <conteneur> par le nom affiché
+docker exec -it <conteneur> codex login --device-auth
+```
+
+Suivre l'URL et le code affichés dans un navigateur, puis vérifier l'état :
+
+```bash
+docker exec <conteneur> codex login status
+```
+
+Le nom du conteneur peut varier : le retrouver avec `docker ps`. La session est conservée dans le volume `opentv-runtime` et reste disponible après recréation du conteneur. Codex tourne dans le conteneur, sous l'utilisateur `opentv`, et travaille avec les projets accessibles à OpenTV ; il ne s'agit pas d'un LLM fournisseur à ajouter dans `OPENTV_BASIC_AUTH_USERS`.
 
 ## Accès via tunnel SSH
 
