@@ -4860,7 +4860,7 @@ ${choiceHint}
       startedAt: turnStartedAt,
       updatedAt: turnStartedAt,
       phase: 'connecting',
-      label: session.agentId === NATIVE_AGENT_ID ? `${BRAND.displayName} 智能体思考中` : `${session.agentId} 准备中`,
+      label: session.agentId === NATIVE_AGENT_ID ? `${BRAND.displayName} Agent` : session.agentId,
       plan: [],
     };
     session.updatedAt = new Date().toISOString();
