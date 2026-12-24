@@ -754,7 +754,7 @@ async function handleJsonRpcMessage(
 export async function handleMcpHttp(
   req: Request,
   serverDeps: {
-    studioOrigin?: string;
+    studioOrigin?: string; hosted?: boolean;
     onFailure?: McpDeps['onFailure'];
     peer?: Peer;
     eventsShutdown?: AbortSignal;
@@ -771,7 +771,7 @@ export async function handleMcpHttp(
   },
 ): Promise<Response> {
   // This endpoint serves local agents even when Studio uses hosted REST routes.
-  if (!trustedSource(req, serverDeps.peer, false)) {
+  if (!trustedSource(req, serverDeps.peer, serverDeps.hosted === true)) {
     return Response.json({ error: 'Forbidden request source' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }
   const allowedOrigin = req.headers.get('origin') ?? undefined;

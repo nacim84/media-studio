@@ -3590,8 +3590,7 @@ export async function createServer(
   app.all('/mcp', async (c) => {
     const { handleMcpHttp } = await import('./mcp/http.ts');
     const { adaptService } = await remake();
-    return handleMcpHttp(c.req.raw, {
-      onFailure: failure('mcp'), peer: peerSocket(c),
+    return handleMcpHttp(c.req.raw, { onFailure: failure('mcp'), peer: peerSocket(c), hosted: Boolean(options.canAccessProject),
       studioOrigin: currentBaseUrl,
       canAccessProject: options.canAccessProject ? id => canReadProject(c, id) : undefined,
       eventsShutdown: http.signal,

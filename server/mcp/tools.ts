@@ -3645,7 +3645,7 @@ export function listMcpToolSchemas(scoped = false): Array<{
     name: tool.name,
     title: tool.title,
     description: tool.description,
-    inputSchema: toJsonSchemaCompat(z.object(tool.inputShape)),
+    inputSchema: toJsonSchemaCompat(z.object(tool.inputShape), { target: 'draft-2020-12' }),
     annotations: {
       ...(tool.readOnlyHint !== undefined ? { readOnlyHint: tool.readOnlyHint } : {}),
       ...(tool.destructiveHint !== undefined
