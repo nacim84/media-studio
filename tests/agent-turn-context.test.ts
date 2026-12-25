@@ -369,6 +369,13 @@ test('Codex canvas approvals use the interface language for every supported edit
   }
 });
 
+test('turn-scoped tools omit output schemas because progress wraps and truncates their results', async () => {
+  const { listMcpToolSchemas } = await import('../server/mcp/tools.ts');
+  const tools = listMcpToolSchemas(true);
+  assert.ok(tools.filter(tool => tool.name.startsWith('opentv_') && tool.name !== 'opentv_read_tool_result').every(tool => !tool.outputSchema));
+  assert.ok(tools.find(tool => tool.name === 'opentv_read_tool_result')?.outputSchema);
+});
+
 test('Codex can discover the stage edit tool with fixed-length numeric coordinates', async () => {
   const { listMcpToolSchemas } = await import('../server/mcp/tools.ts');
   const stage = listMcpToolSchemas(true).find(tool => tool.name === 'opentv_stage_update');
