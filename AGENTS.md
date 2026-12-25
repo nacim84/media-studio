@@ -51,6 +51,10 @@ a pinned `actionlint` on every workflow, configured by `.github/actionlint.yaml`
 Use offline fixtures and synthetic data in tests. Never call paid cloud APIs,
 log in with a real account, or write into the real home directory from a test.
 
+## Evidence Before Advice
+
+Before giving project-specific instructions, verify them against the relevant source code, configuration, docs, or live command output. Search for the exact setting/route/behavior and distinguish implemented behavior from plans or examples; never infer that a variable is supported from its name appearing only in documentation. If the relevant repository or evidence is unavailable, state what is unverified and ask for the missing context instead of presenting a guess as fact. Never claim 100% certainty when the evidence cannot establish it.
+
 ## Harness
 
 Run `npm run verify` before committing. It checks changed JS/TS files against
