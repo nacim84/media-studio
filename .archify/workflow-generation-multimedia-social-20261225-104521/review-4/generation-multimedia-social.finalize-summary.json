@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+    "sha256": "2296894faa6d1216592b2d4667ac7345016272b62bf06168b2dd3591c3c8ee3a",
+    "bytes": 5901
+  },
+  "artifact": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html"
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Idée, script, texte ou vidéo de référence\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "brief",
+        "path": "/nodes/0/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 226.32,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Décomposer une histoire ou une vidéo existante\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "analyze",
+        "path": "/nodes/1/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 253.92,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Scènes, plans, dialogue et consignes visuelles\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "direction",
+        "path": "/nodes/2/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 253.92,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Créer, éditer ou agrandir une image\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "keyframe",
+        "path": "/nodes/3/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 193.2,
+        "availableTextWidthPx": 168,
+        "widthPx": 176
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Image → vidéo, texte → vidéo ou vidéo → vidéo\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "shot",
+        "path": "/nodes/4/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 248.39999999999995,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Générer une piste audio à partir du texte / prompt\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "voice",
+        "path": "/nodes/5/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 275.99999999999994,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"MP4 · ratio, résolution et fps configurables\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "video_out",
+        "path": "/nodes/7/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 242.87999999999997,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    },
+    {
+      "code": "workflow/sublabel-readability",
+      "severity": "error",
+      "message": "Sublabel \"Assembler plans / images + pistes audio + sous-titres\" needs a 9.2px minimum that stays readable on this 1424px canvas, above the supported 8px text row — compact the column spacing or node widths so the canvas is at most 1240px wide; preserve the sublabel's role or protocol.",
+      "subject": {
+        "diagramType": "workflow",
+        "node": "edit",
+        "path": "/nodes/6/sublabel"
+      },
+      "evidence": {
+        "requiredFontPx": 9.2,
+        "maximumSlotFontPx": 8,
+        "canvasWidthPx": 1424,
+        "maximumCanvasWidthPx": 1240,
+        "requiredTextWidthPx": 292.55999999999995,
+        "availableTextWidthPx": 192,
+        "widthPx": 200
+      },
+      "supportedFixes": [
+        "compact column spacing or node widths until the implicit canvas is at most 1240px wide, preserving every node and relationship"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 8,
+    "shown": 8,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-4/generation-multimedia-social.finalize.json",
+    "summaryReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-4/generation-multimedia-social.finalize-summary.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-25T09:46:21.998Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-25T09:46:21.998Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 415,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

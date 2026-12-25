@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/docs/assets/publication-sociale.archify.json",
+    "sha256": "3ef160638565a6e6378d01e51a5c1516aa60f211cc05e53e536aaa0e0a54aa51",
+    "bytes": 2119
+  },
+  "artifact": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/publication-sociale.html",
+    "sha256": "bc8764779cc244e7b9f357101dc3c8e66f12ce7ffff1f6fc28d0e23ef988ead1",
+    "bytes": 1205571
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/update-v34/publication-sociale.finalize.json",
+    "summaryReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/update-v34/publication-sociale.finalize-summary.json",
+    "browserCheckReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/update-v34/publication-sociale.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.4.0",
+    "availableVersion": "3.4.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-25T10:08:55.941Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2705,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

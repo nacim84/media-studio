@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "db846b84-3277-47f8-be09-c992c242d179",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/rn-block/Bureau/Workspace/media-studio/.archify/architecture-publication-sociale-20261225-110110/candidate.json",
+  "output": "/home/rn-block/Bureau/Workspace/media-studio/.archify/architecture-publication-sociale-20261225-110110/publication-sociale.html",
+  "specification": {
+    "sha256": "a62b6f72da577fbbdb151f86c9edaa1698136945da5193caa8139e73f3c7bd63",
+    "bytes": 2168
+  },
+  "artifact": {
+    "sha256": "1da99c8e74448f6a182a5b8d30e1819ffe2553ff334608c395ee1c88db79fa6f",
+    "bytes": 941790
+  }
+}

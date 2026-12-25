@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "workflow",
+  "quality": "showcase",
+  "startedAt": "2026-12-25T09:46:46.831Z",
+  "specification": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+    "sha256": "2db799282cacaa7549c808863e9b36adc921196cf7d258ba84eecae1183e36c6",
+    "bytes": 6205
+  },
+  "artifact": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html"
+  },
+  "stages": {
+    "validate": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": null,
+      "command": [
+        "/home/rn-block/.nvm/versions/node/v24.13.0/bin/node",
+        "/home/rn-block/.pi/agent/skills/archify/bin/archify.mjs",
+        "deliver",
+        "workflow",
+        "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+        "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/home/rn-block/Bureau/Workspace/media-studio",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "deliver",
+        "receiptId": "476571e5-5788-43aa-ab0a-be5067c22a83",
+        "stage": "render",
+        "type": "workflow",
+        "input": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+        "output": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html",
+        "error": "Workflow edge \"still-output\" cannot satisfy route preset \"bottom-channel\": candidate violates perpendicular endpoint-side direction.",
+        "diagnostics": [
+          {
+            "code": "workflow/route-preset-conflict",
+            "severity": "error",
+            "message": "Workflow edge \"still-output\" cannot satisfy route preset \"bottom-channel\": candidate violates perpendicular endpoint-side direction.",
+            "subject": {
+              "diagramType": "workflow",
+              "edge": "still-output",
+              "from": "keyframe",
+              "to": "image_out",
+              "route": "bottom-channel",
+              "path": "/edges/5/route"
+            },
+            "evidence": {
+              "invariant": "perpendicular endpoint-side direction",
+              "attemptedCandidateFamily": "bottom-channel",
+              "points": [
+                [
+                  868.4,
+                  243
+                ],
+                [
+                  868.4,
+                  301
+                ],
+                [
+                  1202,
+                  301
+                ],
+                [
+                  1202,
+                  243
+                ]
+              ],
+              "fromSide": "right",
+              "toSide": "left",
+              "requiredEndpointStubPx": 8,
+              "requiredInteriorSegmentPx": 16,
+              "requiredDirectClearancePx": 28
+            },
+            "supportedFixes": []
+          }
+        ],
+        "provenance": "absent",
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      },
+      "execution": "embedded-in-deliver"
+    },
+    "deliver": {
+      "status": "not-run",
+      "execution": "blocked-by-validate"
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "diagnostics": [
+    {
+      "code": "workflow/route-preset-conflict",
+      "severity": "error",
+      "message": "Workflow edge \"still-output\" cannot satisfy route preset \"bottom-channel\": candidate violates perpendicular endpoint-side direction.",
+      "subject": {
+        "diagramType": "workflow",
+        "edge": "still-output",
+        "from": "keyframe",
+        "to": "image_out",
+        "route": "bottom-channel",
+        "path": "/edges/5/route"
+      },
+      "evidence": {
+        "invariant": "perpendicular endpoint-side direction",
+        "attemptedCandidateFamily": "bottom-channel",
+        "points": [
+          [
+            868.4,
+            243
+          ],
+          [
+            868.4,
+            301
+          ],
+          [
+            1202,
+            301
+          ],
+          [
+            1202,
+            243
+          ]
+        ],
+        "fromSide": "right",
+        "toSide": "left",
+        "requiredEndpointStubPx": 8,
+        "requiredInteriorSegmentPx": 16,
+        "requiredDirectClearancePx": 28
+      },
+      "supportedFixes": []
+    }
+  ],
+  "evidence": {
+    "receipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-2/generation-multimedia-social.finalize.json",
+    "summaryReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-2/generation-multimedia-social.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "validate",
+  "finishedAt": "2026-12-25T09:46:47.828Z",
+  "durationMs": 997,
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-25T09:46:21.998Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-25T09:46:21.998Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  }
+}

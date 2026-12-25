@@ -1,0 +1,103 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Workflows de création multimédia avec OpenTV",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html",
+    "repository": {
+      "url": "https://github.com/nacim84/media-studio.git",
+      "provider": "github",
+      "revision": "090489019c0ab0a5ec1f7b59c8bdf7a477a27ed2"
+    },
+    "legend": {
+      "entries": {
+        "external": { "label": "Entrée / livrable" },
+        "backend": { "label": "Étape de création" },
+        "cloud": { "label": "Génération par modèle" },
+        "database": { "label": "Média enregistré dans le projet" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "inputs", "label": "1 · Brief & adaptation" },
+    { "id": "visuals", "label": "2 · Images & plans vidéo" },
+    { "id": "sound", "label": "3 · Voix & audio" },
+    { "id": "finish", "label": "4 · Montage & livrables" }
+  ],
+  "mainPath": ["brief", "direction", "keyframe", "shot", "edit", "video_out"],
+  "nodes": [
+    {
+      "id": "brief", "lane": "inputs", "col": 0, "type": "external",
+      "label": "Brief ou contenu source", "sublabel": "Brief, texte, vidéo",
+      "sources": [{ "path": "server/mcp/adapt-tools.ts", "line": 46, "end_line": 68 }]
+    },
+    {
+      "id": "analyze", "lane": "inputs", "col": 1, "type": "backend",
+      "label": "Analyser la référence", "sublabel": "Analyser une référence",
+      "sources": [{ "path": "server/mcp/adapt-tools.ts", "line": 46, "end_line": 94 }]
+    },
+    {
+      "id": "direction", "lane": "inputs", "col": 2, "type": "backend",
+      "label": "Script & direction", "sublabel": "Scènes, plans, dialogues",
+      "sources": [{ "path": "shared/types.ts", "line": 34, "end_line": 42 }, { "path": "server/mcp/tools.ts", "line": 2850, "end_line": 2885 }]
+    },
+    {
+      "id": "keyframe", "lane": "visuals", "col": 3, "type": "cloud",
+      "label": "Image / keyframe", "sublabel": "Créer / éditer / upscale",
+      "sources": [{ "path": "shared/canvas-port-specs.ts", "line": 45, "end_line": 60 }, { "path": "server/workflows/executor.ts", "line": 2611, "end_line": 2629 }]
+    },
+    {
+      "id": "shot", "lane": "visuals", "col": 4, "type": "cloud",
+      "label": "Générer le plan vidéo", "sublabel": "Image ou texte → vidéo",
+      "sources": [{ "path": "shared/canvas-port-specs.ts", "line": 62, "end_line": 117 }, { "path": "server/workflows/executor.ts", "line": 2758, "end_line": 2782 }]
+    },
+    {
+      "id": "voice", "lane": "sound", "col": 4, "type": "cloud",
+      "label": "Voix, musique ou effets", "sublabel": "Voix, musique, effets",
+      "sources": [{ "path": "shared/canvas-port-specs.ts", "line": 118, "end_line": 122 }, { "path": "server/workflows/executor.ts", "line": 3010, "end_line": 3051 }]
+    },
+    {
+      "id": "edit", "lane": "finish", "col": 5, "type": "backend",
+      "label": "Montage FFmpeg", "sublabel": "Plans + audio + SRT",
+      "sources": [{ "path": "server/workflows/executor.ts", "line": 3112, "end_line": 3158 }]
+    },
+    {
+      "id": "video_out", "lane": "sound", "col": 5, "type": "database",
+      "label": "Vidéo finale", "sublabel": "MP4 · format réglable",
+      "sources": [{ "path": "server/workflows/editor-render.ts", "line": 3, "end_line": 33 }, { "path": "server/workflows/executor.ts", "line": 3167, "end_line": 3183 }]
+    }
+  ],
+  "edges": [
+    { "id": "original", "from": "brief", "to": "direction", "label": "création originale", "variant": "emphasis", "role": "main" },
+    { "id": "reference", "from": "brief", "to": "analyze", "label": "si adaptation", "variant": "dashed", "role": "branch" },
+    { "id": "analyzed-script", "from": "analyze", "to": "direction", "label": "analyse → version de script", "variant": "dashed", "role": "branch" },
+    { "id": "to-keyframe", "from": "direction", "to": "keyframe", "label": "plan / prompt / références", "variant": "emphasis", "role": "main" },
+    { "id": "to-video", "from": "keyframe", "to": "shot", "label": "keyframe + prompt", "variant": "emphasis", "role": "main" },
+    { "id": "direction-to-shot", "from": "direction", "to": "shot", "label": "texte → vidéo possible", "variant": "dashed", "role": "branch" },
+    { "id": "dialogue-to-voice", "from": "direction", "to": "voice", "label": "dialogue / prompt audio", "variant": "default", "role": "branch" },
+    { "id": "shot-to-edit", "from": "shot", "to": "edit", "label": "plans vidéo", "variant": "emphasis", "role": "main" },
+    { "id": "voice-to-edit", "from": "voice", "to": "edit", "label": "voix / musique / SFX", "variant": "default", "role": "branch" },
+    { "id": "edit-to-final", "from": "edit", "to": "video_out", "label": "MP4 + sous-titres optionnels", "variant": "emphasis", "role": "main" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Deux chemins de départ",
+      "items": [
+        "Pour un visuel seul, la branche s’arrête après la génération d’image ; l’image est enregistrée dans le projet.",
+        "Création originale : brief → script / direction → médias.",
+        "Adaptation : texte, vidéo locale, URL ou exemple → analyse → version de script → canvas de production."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Formats et limites",
+      "items": [
+        "Le ratio, la résolution et les images par seconde du montage sont configurables ; le 9:16 est pris en charge.",
+        "Le schéma décrit la fabrication et l’export des médias, pas leur publication sur les réseaux ni le ciblage ou les résultats d’une campagne."
+      ]
+    }
+  ]
+}

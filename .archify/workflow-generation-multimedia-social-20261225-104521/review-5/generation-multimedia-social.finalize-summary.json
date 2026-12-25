@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+    "sha256": "1fda8c0963096955d346609e1ba69b17bc4a6502c7f9e8228e2fe797b1b6bc84",
+    "bytes": 5700
+  },
+  "artifact": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html",
+    "sha256": "1ecfbb592ea2e6e525444ae5b78d06fe22aa040fd4395510abc1c9ca874e090f",
+    "bytes": 953204
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-5/generation-multimedia-social.finalize.json",
+    "summaryReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-5/generation-multimedia-social.finalize-summary.json",
+    "browserCheckReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-5/generation-multimedia-social.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "090489019c0ab0a5ec1f7b59c8bdf7a477a27ed2",
+    "count": 13
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-25T09:46:21.998Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-25T09:46:21.998Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4220,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

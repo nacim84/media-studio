@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "5b56a013-3f8e-4c5d-94b4-f2def66a77e8",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+  "output": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html",
+  "specification": {
+    "sha256": "1fda8c0963096955d346609e1ba69b17bc4a6502c7f9e8228e2fe797b1b6bc84",
+    "bytes": 5700
+  },
+  "artifact": {
+    "sha256": "1ecfbb592ea2e6e525444ae5b78d06fe22aa040fd4395510abc1c9ca874e090f",
+    "bytes": 953204
+  }
+}

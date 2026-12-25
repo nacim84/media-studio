@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "8d7904f1-c242-4376-882d-192c24698ebe",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/rn-block/Bureau/Workspace/media-studio/docs/assets/publication-sociale.archify.json",
+  "output": "/home/rn-block/Bureau/Workspace/media-studio/.archify/publication-sociale.html",
+  "specification": {
+    "sha256": "3ef160638565a6e6378d01e51a5c1516aa60f211cc05e53e536aaa0e0a54aa51",
+    "bytes": 2119
+  },
+  "artifact": {
+    "sha256": "bc8764779cc244e7b9f357101dc3c8e66f12ce7ffff1f6fc28d0e23ef988ead1",
+    "bytes": 1205571
+  }
+}

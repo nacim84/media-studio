@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+    "sha256": "7f4bfa372d74d63ddd29d6e801c7faf67e505a320bfa619cf814efe3f9a30cf2",
+    "bytes": 5900
+  },
+  "artifact": {
+    "path": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/generation-multimedia-social.html"
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "input/json-parse",
+      "severity": "error",
+      "message": "Input JSON could not be parsed: Expected ',' or ']' after array element in JSON at position 5316 (line 91 column 9)",
+      "subject": {
+        "input": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json"
+      },
+      "evidence": {
+        "reason": "Expected ',' or ']' after array element in JSON at position 5316 (line 91 column 9)"
+      },
+      "supportedFixes": [
+        "repair the JSON syntax and run validation again"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-3/generation-multimedia-social.finalize.json",
+    "summaryReceipt": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/review-3/generation-multimedia-social.finalize-summary.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-25T09:46:21.998Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-25T09:46:21.998Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 147,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "/home/rn-block/Bureau/Workspace/media-studio/.archify/workflow-generation-multimedia-social-20261225-104521/candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}
