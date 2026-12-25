@@ -6,6 +6,8 @@
 
 Ce document décrit les voies d’intégration qui existent aujourd’hui et les règles à respecter. Il ne transforme pas les routes non documentées en API stable : la version renvoyée par `/api/health` doit être vérifiée et les intégrations doivent être testées après une mise à jour d’OpenTV.
 
+Pour le parcours de production et de distribution via MilBee et Postiz, voir l’[architecture de référence de la publication sociale](./architecture-publication-sociale.md).
+
 ## 1. Modèle du service
 
 - OpenTV est un service applicatif unique. Il n’expose pas de base PostgreSQL/MySQL ; projets, canevas, médias et configuration sont persistés sur disque dans les volumes Docker.
