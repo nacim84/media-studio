@@ -48,6 +48,7 @@ import type { AdaptService } from '../remake/adapt.ts';
 import { loadCreativeSopBundle } from '../remake/creative-sop.ts';
 import { createAdaptMcpTools } from './adapt-tools.ts';
 import { createInteractiveMcpTools, INTERACTIVE_MCP_TOOL_CATEGORIES } from './interactive-tools.ts';
+import { MCP_OUTPUT_SCHEMAS } from './output-schemas.ts';
 import { enrichAssetRefsWithDimensions } from '../media/image-dimensions.ts';
 import { assertValidMediaInputs } from '../media/validate-media.ts';
 import {
@@ -264,6 +265,7 @@ export interface McpToolDefinition {
   title: string;
   description: string;
   inputShape: Record<string, z.ZodTypeAny>;
+  outputSchema?: z.ZodTypeAny;
   readOnlyHint?: boolean;
   destructiveHint?: boolean;
   handler: (args: Record<string, any>, deps: McpDeps) => Promise<Record<string, unknown>>;
@@ -1034,12 +1036,94 @@ async function buildTrackedScultaAsset(deps: McpDeps, projectId: string, options
   }
 }
 
+const accountStatusOutputSchema = z.object({
+  signedIn: z.boolean(),
+  mode: z.enum(['opendesign', 'hybrid', 'byok', 'none']),
+  pending: z.boolean(),
+}).strict();
+const accountLoginOutputSchema = z.object({
+  signedIn: z.boolean(),
+  mode: z.enum(['opendesign', 'hybrid', 'byok', 'none']),
+  pending: z.boolean(),
+  authUrl: z.string().url().optional(),
+  message: z.string().optional(),
+}).strict();
+const doctorOutputSchema = z.object({
+  ok: z.literal(true),
+  server: z.object({
+    name: z.string(),
+    version: z.string(),
+    nodeVersion: z.string(),
+    platform: z.string(),
+  }).strict(),
+  workspace: z.object({
+    projectsRoot: z.string(),
+    projectCount: z.number().int().nonnegative(),
+    activeProjectId: z.union([z.string(), z.null()]),
+    activeCanvasId: z.union([z.string(), z.null()]),
+  }).strict(),
+  runtime: z.union([
+    z.object({
+      origin: z.string(),
+      port: z.number().int(),
+      mcpUrl: z.string(),
+      managedBy: z.enum(['server', 'desktop-sidecar']).optional(),
+      startedAt: z.string().optional(),
+    }).strict(),
+    z.null(),
+  ]),
+  media: z.object({
+    ffmpegAvailable: z.boolean(),
+    ffprobeAvailable: z.boolean(),
+    ffmpegPath: z.string().optional(),
+    ffprobePath: z.string().optional(),
+  }).strict(),
+  providers: z.array(z.object({
+    id: z.string(),
+    kind: z.enum(['opendesign-account', 'atlascloud', 'openai-compatible', 'fal', 'wavespeed', 'local-video', 'local-agent']),
+    name: z.string(),
+    enabled: z.boolean(),
+    hasApiKey: z.boolean(),
+  }).strict()),
+  readyProviderCount: z.number().int().nonnegative(),
+  accountHint: z.string().optional(),
+  account: z.union([
+    z.object({
+      signedIn: z.boolean(),
+      mode: z.enum(['opendesign', 'byok', 'hybrid', 'none']),
+      pending: z.boolean(),
+      plan: z.union([z.string(), z.null()]),
+      workspaceId: z.union([z.string(), z.null()]),
+      workspaceName: z.union([z.string(), z.null()]),
+      workspaceType: z.union([z.enum(['personal', 'team']), z.null()]),
+      balanceUsd: z.union([z.number(), z.null()]),
+      connectorInstalled: z.boolean(),
+    }).strict(),
+    z.null(),
+  ]),
+  mcp: z.object({
+    toolCount: z.number().int().nonnegative(),
+    resourceCount: z.number().int().nonnegative(),
+    recommendedTimeoutSec: z.number().int().positive(),
+  }).strict(),
+  modelsSummary: z.object({
+    total: z.number().int().nonnegative(),
+    unavailable: z.number().int().nonnegative(),
+    catalogTotal: z.number().int().nonnegative(),
+    text: z.number().int().nonnegative(),
+    image: z.number().int().nonnegative(),
+    video: z.number().int().nonnegative(),
+    audio: z.number().int().nonnegative(),
+  }).strict().optional(),
+}).strict();
+
 export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'opentv_account_login',
     title: 'Sign in to OpenDesign',
     description: 'Start or resume OpenDesign sign-in. Show the returned authorization link to the user, then check opentv_account_status.',
     inputShape: {},
+    outputSchema: accountLoginOutputSchema,
     readOnlyHint: false,
     handler: async (_, deps) => accountResult(deps, true),
   },
@@ -1048,6 +1132,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
     title: 'Check OpenDesign Sign-in',
     description: 'Check OpenDesign sign-in, credential mode (none, opendesign, byok, hybrid) and pending browser confirmation without exposing credentials.',
     inputShape: {},
+    outputSchema: accountStatusOutputSchema,
     readOnlyHint: true,
     handler: async (_, deps) => accountResult(deps, false),
   },
@@ -1060,6 +1145,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
     inputShape: {
       includeModelsSummary: z.boolean().optional(),
     },
+    outputSchema: doctorOutputSchema,
     handler: async (args, deps) => {
       const [projects, media, providerList, account, runtime] = await Promise.all([
         deps.projectScope
@@ -3463,6 +3549,12 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
   ...createInteractiveMcpTools(),
 ];
 
+for (const tool of OPENTV_MCP_TOOLS) {
+  const outputSchema = tool.outputSchema ?? MCP_OUTPUT_SCHEMAS[tool.name];
+  if (!outputSchema) throw new Error(`Missing output schema for MCP tool: ${tool.name}`);
+  tool.outputSchema = outputSchema;
+}
+
 const TOOL_CATEGORY_BY_NAME: Record<string, McpToolCategory> = {
   opentv_doctor: 'project',
   opentv_account_login: 'project',
@@ -3624,6 +3716,7 @@ const readTurnResult: McpToolDefinition = {
   title: 'Read a partial result',
   description: 'Read a page by callId and offset from readMore. Does not repeat the original tool.',
   inputShape: { callId: z.string().min(1), offset: z.number().int().nonnegative().optional() },
+  outputSchema: MCP_OUTPUT_SCHEMAS.opentv_read_tool_result,
   readOnlyHint: true,
   handler: async (args, deps) => {
     if (!deps.turn) throw new Error('No active Studio turn.');
@@ -3638,6 +3731,7 @@ export function listMcpToolSchemas(scoped = false): Array<{
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }> {
   const tools = scoped ? [...OPENTV_MCP_TOOLS, readTurnResult] : OPENTV_MCP_TOOLS;
@@ -3646,6 +3740,9 @@ export function listMcpToolSchemas(scoped = false): Array<{
     title: tool.title,
     description: tool.description,
     inputSchema: toJsonSchemaCompat(z.object(tool.inputShape), { target: 'draft-2020-12' }),
+    ...(tool.outputSchema && (!scoped || tool.name === 'opentv_read_tool_result')
+      ? { outputSchema: toJsonSchemaCompat(tool.outputSchema, { target: 'draft-2020-12' }) }
+      : {}),
     annotations: {
       ...(tool.readOnlyHint !== undefined ? { readOnlyHint: tool.readOnlyHint } : {}),
       ...(tool.destructiveHint !== undefined
@@ -3784,6 +3881,7 @@ export function createOpenTvMcpServer(deps: McpDeps, beforeTool?: () => Promise<
         title: tool.title,
         description: tool.description,
         inputSchema: tool.inputShape,
+        ...(tool.outputSchema && !deps.turn ? { outputSchema: tool.outputSchema } : {}),
         annotations: {
           ...(tool.readOnlyHint !== undefined ? { readOnlyHint: tool.readOnlyHint } : {}),
           ...(tool.destructiveHint !== undefined
