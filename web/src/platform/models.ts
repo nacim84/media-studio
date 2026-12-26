@@ -16,8 +16,8 @@ export function modelKey(model: ModelRef): string {
 
 // Account filtering affects new text nodes only. Existing bindings also drive
 // the unavailable/login banner and cost estimate when absent from the picker.
-export function nodeModelId(kind: ModelModality, bound: string | undefined, defaultText: string) {
-  return bound || (kind === 'text' ? defaultText : undefined);
+export function nodeModelId(kind: ModelModality, bound: string | undefined, defaultText?: string) {
+  return bound?.trim() || (kind === 'text' ? defaultText : undefined);
 }
 
 // Settings v1 stores a single wire id per modality. Remember its provider

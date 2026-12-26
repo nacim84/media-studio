@@ -45,6 +45,7 @@ import type {
 } from '../../../../shared/types.ts';
 import type { ExpectedVideoSpecs, VideoSpec } from '../../../../shared/workflow-scope.ts';
 import type { Locale } from '../../i18n/locale.ts';
+import { nodeModelId } from '../../platform/models.ts';
 import { codexImageAvailability, resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 export { resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 
@@ -1004,7 +1005,7 @@ export function evaluateCanvasNodeAvailability(params: {
 }): NodeModelAvailability {
   const { node, models, textModels, selectedTextModelId, providers, accountStatus } = params;
   const nodeModality = getModalityForNode(node.type);
-  const modelId = node.data.model || (nodeModality === 'text' ? selectedTextModelId : undefined);
+  const modelId = nodeModelId(nodeModality, node.data.model, selectedTextModelId);
   const currentModel = modelId
     ? models.find(
         (m) =>

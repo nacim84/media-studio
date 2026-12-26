@@ -95,9 +95,10 @@ test('Codex Image is an explicit node model and saves one local CLI PNG as an Op
   assert.deepEqual(defaultModelChoices(models).image, []);
   assert.deepEqual(modelDefaults(models, { image: CODEX_IMAGE_MODEL_ID }), {});
   assert.equal((await service.resolveModel(request.model, 'image', request.providerId, undefined, { mode: ' ' })).model.id, request.model);
-  assert.equal(needsProviderSetupForNode(node, null, [], true, models), false);
+  const padded = { ...node, data: { ...node.data, model: ` ${CODEX_IMAGE_MODEL_ID} ` } };
+  assert.equal(needsProviderSetupForNode(padded, null, [], true, models), false);
   assert.equal(evaluateCanvasNodeAvailability({
-    node, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [], isZh: false,
+    node: padded, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [], isZh: false,
     forExecution: true,
   }).ready, true);
 
@@ -112,8 +113,8 @@ test('Codex Image is an explicit node model and saves one local CLI PNG as an Op
   const source = { ...node, id: 'reference', data: { ...node.data, outputAssets: [output] } };
   for (const plannedNodeIds of [undefined, new Set([source.id])]) {
     const blocked = evaluateCanvasNodeAvailability({
-      canvas: { ...canvas, nodes: [node, source], edges: [{ id: 'edge', source: source.id, target: node.id }] },
-      node, plannedNodeIds, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [],
+      canvas: { ...canvas, nodes: [padded, source], edges: [{ id: 'edge', source: source.id, target: padded.id }] },
+      node: padded, plannedNodeIds, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [],
       isZh: false, forExecution: true,
     });
     assert.equal(blocked.ready, false);

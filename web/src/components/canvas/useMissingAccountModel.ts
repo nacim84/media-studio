@@ -81,6 +81,6 @@ export function useMissingAccountModel() {
 
 export function useNodeRunAvailability(node: CanvasNode): NodeModelAvailability {
   const evaluate = useNodeAvailabilityEvaluator(true);
-  const canvas = useAppStore(s => node.data.model === CODEX_IMAGE_MODEL_ID ? s.getActiveCanvas() : undefined);
+  const canvas = useAppStore(s => node.data.model?.trim() === CODEX_IMAGE_MODEL_ID ? s.getActiveCanvas() : undefined);
   return useMemo(() => evaluate(node, canvas), [evaluate, node, canvas]);
 }
