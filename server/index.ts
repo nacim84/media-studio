@@ -206,6 +206,8 @@ const STATIC_MIME_TYPES: Record<string, string> = {
 
 export interface ServerOptions {
   jobLimits?: JobLimits;
+  // Only process entries with a dedicated local user may share the host's Codex login.
+  enableCodexImage?: boolean;
   // Standalone owns the entire local store. A hosted adapter must supply
   // authorization before sharing a backend between users.
   canAccessProject?: (request: Request, projectId: string) => boolean;
@@ -317,9 +319,7 @@ export async function createServer(
   const host = options.host ?? '127.0.0.1';
   const configuredPort =
     options.port ?? Number(process.env.OPENTV_PORT || process.env.PORT || DEFAULT_OPENTV_PORT);
-  const webDistDir = path.resolve(
-    options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'),
-  );
+  const webDistDir = path.resolve(options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'));
 
   const store = new ProjectStore(options.projectsDir, { hosted: !!options.canAccessProject });
   const env = process.env;
@@ -338,10 +338,10 @@ export async function createServer(
     });
 
   const watcher = new ProjectWatcher(250);
-  store.onWrite = (projectId: string) => {
-    watcher.markInternalWrite(projectId);
-  };
-  const providers = options.configPath ? new ProviderService(options.configPath) : getProviderService();
+  store.onWrite = (projectId) => watcher.markInternalWrite(projectId);
+  const providers = options.configPath || options.enableCodexImage
+    ? new ProviderService(options.configPath, undefined, options.enableCodexImage ? env : undefined)
+    : getProviderService();
 
   let initialPolicy: Promise<void> | undefined;
   const autoDetect = () => !initialPolicy && config().killSwitches?.localAgentsAutoDetect !== false;

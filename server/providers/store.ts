@@ -105,9 +105,9 @@ import type { FrameReviewRequest } from '../remake/keyframe-review.ts';
 import { READER } from '../remake/episode-video.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { estimateTextToMediaUsd } from './media-estimate.ts';
-import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from './media-model.ts';
+import { matchMedia, mediaRequest, missingMediaModel, modalityForNodeType, resolveDefaultAtlasModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
-import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
+import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import {
   DEFAULT_LOCAL_H3_URL,
@@ -366,61 +366,6 @@ function annotateProviderModels(provider: ProviderConfig, models: ModelDescripto
     }
     return { ...m };
   });
-}
-
-function resolveDefaultAtlasModel(modality: ModelModality, context?: ResolveModelContext): string {
-  if (modality === 'image') {
-    const imageMode = canonicalizeImageMode(context?.mode);
-    if (imageMode === 'upscale') return 'atlascloud/image-upscaler';
-    if (imageMode === 'image-to-image' && context?.hasReferenceImages) {
-      return 'google/nano-banana-3/edit';
-    }
-    return DEFAULT_MODEL_BY_MODALITY.image;
-  }
-  if (modality === 'video') {
-    const videoMode = canonicalizeVideoMode(context?.mode);
-    if (videoMode === 'lipsync') return 'veed/lipsync';
-    if (videoMode === 'upscale') return 'atlascloud/video-upscaler';
-    if (
-      videoMode === 'video-extend' ||
-      videoMode === 'video-to-video' ||
-      (!videoMode && context?.hasVideoInput)
-    ) {
-      return 'alibaba/happywan/video-extend';
-    }
-    if (videoMode === 'first-last-frame' || (!videoMode && context?.hasLastFrame)) {
-      return 'black-forest-labs/flux-3/first-last-frame-to-video';
-    }
-    if (videoMode === 'reference-to-video') {
-      return 'minimax/h3-fast/reference-to-video';
-    }
-    if (videoMode === 'text-to-video') {
-      return 'minimax/h3-developer/text-to-video';
-    }
-    if (videoMode === 'image-to-video' || (!videoMode && context?.hasFirstFrame)) {
-      return DEFAULT_MODEL_BY_MODALITY.video;
-    }
-    return context ? 'minimax/h3-developer/text-to-video' : DEFAULT_MODEL_BY_MODALITY.video;
-  }
-  if (modality === 'audio') {
-    const audioMode = canonicalizeAudioRequest(context?.mode, context?.audioTrackKind);
-    if (audioMode === 'text-to-music') {
-      return 'minimax/music-3.0';
-    }
-    if (audioMode === 'text-to-sfx') {
-      return 'elevenlabs/sfx-v3/text-to-sound-effects';
-    }
-    return DEFAULT_MODEL_BY_MODALITY.audio;
-  }
-  return DEFAULT_MODEL_BY_MODALITY.text;
-}
-
-function modalityForNodeType(nodeType: NodeType): ModelModality | null {
-  if (nodeType === 'image') return 'image';
-  if (nodeType === 'video') return 'video';
-  if (nodeType === 'audio') return 'audio';
-  if (nodeType === 'text' || nodeType === 'script' || nodeType === 'director') return 'text';
-  return null;
 }
 
 export class NoAccountModelError extends Error {
@@ -773,6 +718,15 @@ function sanitizeWorkspaceByUserMap(raw: unknown): Record<string, string> {
 
 type ModelCatalog = { models: ModelDescriptor[]; warnings: ModelCatalogWarning[] };
 
+const codexImageProvider = { id: CODEX_IMAGE_PROVIDER_ID, name: 'Codex', kind: 'local-agent', enabled: true } satisfies ProviderConfig;
+const codexImageModel = {
+  id: CODEX_IMAGE_MODEL_ID, name: 'Codex Image', displayName: 'Codex Image',
+  providerId: codexImageProvider.id, providerKind: codexImageProvider.kind, modality: 'image',
+  categories: ['local-agent', 'text-to-image'], supportedModes: ['text-to-image'], supportsReferenceImages: false,
+  description: 'Text to Image via Codex CLI, using your ChatGPT plan.',
+  priceLabel: 'ChatGPT', costTier: 'standard', estimatedSeconds: 90,
+} satisfies ModelDescriptor;
+
 export class ProviderService {
   readonly configPath: string;
   private readonly arkTasks = new Map<string, Promise<string>>();
@@ -785,9 +739,11 @@ export class ProviderService {
   private lastOpenDesignCacheEpoch = getOpenDesignCacheEpoch();
 
   private readonly secrets?: SecretBox;
+  private readonly codexImageEnv?: NodeJS.ProcessEnv;
 
-  constructor(configPath?: string, secrets = desktopSecrets) {
+  constructor(configPath?: string, secrets = desktopSecrets, codexImageEnv?: NodeJS.ProcessEnv) {
     this.secrets = secrets;
+    this.codexImageEnv = codexImageEnv;
     loadLocalEnvOnce();
     this.configPath = configPath || getOpenTvConfigPath();
   }
@@ -1447,7 +1403,7 @@ export class ProviderService {
   async listModelsWithWarnings(opts: CatalogQuery = {}): Promise<ModelCatalog> {
     if (hasWorkflowAccount()) {
       const providers = await this.loadInternalProviders();
-      return this.collectModelsWithWarnings(providers.filter(p => p.enabled && (!opts.providerId || p.id === opts.providerId)), opts);
+      return this.collectModelsWithWarnings(providers.filter(p => p.enabled && (!opts.providerId || p.id === opts.providerId)), opts, undefined, true);
     }
     const odEpoch = getOpenDesignCacheEpoch();
     if (this.lastOpenDesignCacheEpoch !== odEpoch) {
@@ -1473,7 +1429,7 @@ export class ProviderService {
       const providers = (await this.loadInternalProviders(true)).filter(p => !opts.providerId || p.id === opts.providerId);
       const retries: Array<() => number> = [];
       const result = await this.collectModelsWithWarnings(providers.filter(p => p.enabled), opts,
-        deadline => { if (deadline) retries.push(deadline); });
+        deadline => { if (deadline) retries.push(deadline); }, true);
       result.warnings.push(...credentialWarnings(providers));
       // A slower partial lookup must not overwrite a recovered catalog.
       if ((this.modelCatalogCache.get(cacheKey)?.request ?? 0) > request) return result;
@@ -1536,10 +1492,20 @@ export class ProviderService {
     enabledProviders: ProviderConfig[],
     opts: CatalogQuery,
     onCatalogFailure?: (retryAt?: () => number) => void,
+    includeCodexImage = false,
   ): Promise<ModelCatalog> {
     const warnings: ModelCatalogWarning[] = [];
-    const lists = await Promise.all(
-      enabledProviders.map(async (p): Promise<ModelDescriptor[]> => {
+    const codex = async (): Promise<ModelDescriptor[]> => {
+      if (!includeCodexImage || !this.codexImageEnv || (opts.modality && opts.modality !== 'image') ||
+          (opts.providerId && opts.providerId !== CODEX_IMAGE_PROVIDER_ID)) return [];
+      const { inspectCodexImage } = await import('./codex-image.ts');
+      const client = await inspectCodexImage(this.codexImageEnv, opts.signal);
+      return [{ ...codexImageModel, ...('error' in client
+        ? { available: false, disabledReason: client.error, unavailableReason: client.error }
+        : { available: true }) }];
+    };
+    const lists = await Promise.all([
+      ...enabledProviders.map(async (p): Promise<ModelDescriptor[]> => {
         const reportFailure = (_error?: unknown, retryAt?: () => number) => {
           onCatalogFailure?.(retryAt);
           if (opts.refresh) warnings.push({
@@ -1593,7 +1559,8 @@ export class ProviderService {
         }
         return [];
       }),
-    );
+      codex(),
+    ]);
 
     opts.signal?.throwIfAborted();
     const seen = new Set<string>();
@@ -1662,9 +1629,20 @@ export class ProviderService {
   ): Promise<{ model: ModelDescriptor; provider: ProviderConfig }> {
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
     const requireProvider = context?.requireProvider;
+    let rawId = modelIdOrAlias?.trim() || '';
+    if (rawId === CODEX_IMAGE_MODEL_ID) {
+      if (!this.codexImageEnv || fallbackModality !== 'image' ||
+          ((explicitProviderId || requireProvider) && explicitProviderId !== CODEX_IMAGE_PROVIDER_ID)) {
+        throw new ModelUnavailableError(rawId, 'Codex Image is unavailable for this request. No fallback is authorized.');
+      }
+      if ((context?.mode && canonicalizeImageMode(context.mode) !== 'text-to-image') ||
+          context?.hasReferenceImages || context?.consistencyImagePaths?.length) {
+        throw new ModelUnavailableError(rawId, 'Codex Image supports text-to-image only. Remove image inputs or choose another model.');
+      }
+      return { model: codexImageModel, provider: codexImageProvider };
+    }
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, explicitProviderId);
-    let rawId = modelIdOrAlias?.trim() || '';
     if (!rawId && (fallbackModality === 'image' || fallbackModality === 'video')) {
       const selected = providers.find(p => p.enabled && p.id === explicitProviderId);
       if (selected?.kind === 'openai-compatible') {
@@ -2389,6 +2367,9 @@ export class ProviderService {
     let rawModel = input.model?.trim() || '';
     const rawProviderId = input.providerId?.trim() || '';
     const modeLower = (input.mode ?? '').trim().toLowerCase();
+    if (rawModel === CODEX_IMAGE_MODEL_ID && modality === 'image') {
+      return { model: rawModel, providerId: CODEX_IMAGE_PROVIDER_ID };
+    }
     if ((rawModel || rawProviderId === 'atlascloud') && atlasUpscalerForNode(input.nodeType, input)) {
       return { model: rawModel || undefined, providerId: 'atlascloud' };
     }
@@ -2818,8 +2799,17 @@ export class ProviderService {
       requireProvider: req.requiredProviderId !== undefined,
       mode: req.mode,
       hasReferenceImages: Boolean(req.referenceImages?.length),
+      consistencyImagePaths: req.consistencyImagePaths,
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+    if (model.id === CODEX_IMAGE_MODEL_ID && this.codexImageEnv) {
+      const { inspectCodexImage, generateCodexImage } = await import('./codex-image.ts');
+      const client = await inspectCodexImage(this.codexImageEnv, req.signal);
+      if ('error' in client) throw new MissingProviderCredentialsError(client.error);
+      const output = await generateCodexImage(req, client);
+      const outputs = await saveOutputIfRequested([output], req.saveToPath);
+      return { modelId: model.id, providerId: provider.id, estimatedCostUsd: 0, outputs };
+    }
     checkProviderSupport(provider, 'image');
     req = { ...req, referenceImages: withConsistencyImages(model, provider, req.referenceImages, req.consistencyImagePaths) };
     if (req.referenceImages?.length) assertImageReferenceSupport(model, provider, req.mode);
@@ -3470,6 +3460,10 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
           audioTrackKind: data.audioTrackKind,
         };
         const rawModel = data.model?.trim() || '';
+        if (rawModel === CODEX_IMAGE_MODEL_ID) {
+          await service.resolveModel(rawModel, modality, data.providerId, signal, context);
+          continue;
+        }
         if (type === 'audio' && canonicalizeAudioRequest(context.mode, context.audioTrackKind) === 'text-to-speech') {
           const { model } = await service.resolveModel(rawModel || undefined, type, data.providerId, signal, context);
           const state = speechVoiceState(model, data);

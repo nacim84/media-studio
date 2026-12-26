@@ -1,7 +1,63 @@
 import { isArkProvider } from '../../shared/compatible-provider.ts';
-import { matchOpenDesignModel } from '../../shared/model-capabilities.ts';
-import { findCuratedModel } from '../../shared/model-presets.ts';
-import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
+import { canonicalizeAudioRequest, canonicalizeImageMode, canonicalizeVideoMode, matchOpenDesignModel } from '../../shared/model-capabilities.ts';
+import { DEFAULT_MODEL_BY_MODALITY, findCuratedModel } from '../../shared/model-presets.ts';
+import type { ModelDescriptor, ModelModality, NodeType, ProviderConfig } from '../../shared/types.ts';
+import type { ResolveModelContext } from './store.ts';
+
+export function resolveDefaultAtlasModel(modality: ModelModality, context?: ResolveModelContext): string {
+  if (modality === 'image') {
+    const imageMode = canonicalizeImageMode(context?.mode);
+    if (imageMode === 'upscale') return 'atlascloud/image-upscaler';
+    if (imageMode === 'image-to-image' && context?.hasReferenceImages) {
+      return 'google/nano-banana-3/edit';
+    }
+    return DEFAULT_MODEL_BY_MODALITY.image;
+  }
+  if (modality === 'video') {
+    const videoMode = canonicalizeVideoMode(context?.mode);
+    if (videoMode === 'lipsync') return 'veed/lipsync';
+    if (videoMode === 'upscale') return 'atlascloud/video-upscaler';
+    if (
+      videoMode === 'video-extend' ||
+      videoMode === 'video-to-video' ||
+      (!videoMode && context?.hasVideoInput)
+    ) {
+      return 'alibaba/happywan/video-extend';
+    }
+    if (videoMode === 'first-last-frame' || (!videoMode && context?.hasLastFrame)) {
+      return 'black-forest-labs/flux-3/first-last-frame-to-video';
+    }
+    if (videoMode === 'reference-to-video') {
+      return 'minimax/h3-fast/reference-to-video';
+    }
+    if (videoMode === 'text-to-video') {
+      return 'minimax/h3-developer/text-to-video';
+    }
+    if (videoMode === 'image-to-video' || (!videoMode && context?.hasFirstFrame)) {
+      return DEFAULT_MODEL_BY_MODALITY.video;
+    }
+    return context ? 'minimax/h3-developer/text-to-video' : DEFAULT_MODEL_BY_MODALITY.video;
+  }
+  if (modality === 'audio') {
+    const audioMode = canonicalizeAudioRequest(context?.mode, context?.audioTrackKind);
+    if (audioMode === 'text-to-music') {
+      return 'minimax/music-3.0';
+    }
+    if (audioMode === 'text-to-sfx') {
+      return 'elevenlabs/sfx-v3/text-to-sound-effects';
+    }
+    return DEFAULT_MODEL_BY_MODALITY.audio;
+  }
+  return DEFAULT_MODEL_BY_MODALITY.text;
+}
+
+export function modalityForNodeType(nodeType: NodeType): ModelModality | null {
+  if (nodeType === 'image') return 'image';
+  if (nodeType === 'video') return 'video';
+  if (nodeType === 'audio') return 'audio';
+  if (nodeType === 'text' || nodeType === 'script' || nodeType === 'director') return 'text';
+  return null;
+}
 
 export interface MediaRequest {
   model: string;

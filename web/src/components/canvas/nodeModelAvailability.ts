@@ -20,6 +20,7 @@ import {
   reconcileNodeParamsForModel,
 } from '../../../../shared/model-capabilities.ts';
 import {
+  CODEX_IMAGE_MODEL_ID,
   isLocalCodingAgentIdSupportedForNodeText,
   isLocalCodingAgentModel,
   parseLocalCodingAgentId,
@@ -43,9 +44,9 @@ import type {
   ProviderConfig,
 } from '../../../../shared/types.ts';
 import type { ExpectedVideoSpecs, VideoSpec } from '../../../../shared/workflow-scope.ts';
-
-export type CatalogLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
-export type CatalogAvailabilityState = 'loading' | 'error' | 'ready';
+import type { Locale } from '../../i18n/locale.ts';
+import { codexImageAvailability, resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
+export { resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 
 export type NodeModelUnavailableKind =
   | 'catalog_pending'
@@ -90,6 +91,7 @@ export interface EvaluateNodeModelAvailabilityInput {
   modelsLoaded: boolean;
   modelsStatus?: CatalogLoadStatus;
   modelWarnings: readonly ModelCatalogWarning[];
+  locale?: Locale;
   isZh: boolean;
 }
 
@@ -118,24 +120,6 @@ export function canQuoteAudioModel(
   if (!matches(selected) && selected.id !== `opendesign:${model}`) return false;
   return Boolean(providerId) || !models.some(item => item.modality === 'audio' && item.providerId !== selected.providerId &&
     isModelAvailable(item) && matches(item));
-}
-
-export function resolveAccountCatalogState(params: {
-  modelsLoaded: boolean;
-  modelsStatus?: CatalogLoadStatus;
-  modelWarnings: readonly ModelCatalogWarning[];
-  modality: ModelModality;
-}): CatalogAvailabilityState {
-  const { modelsLoaded, modelsStatus, modelWarnings, modality } = params;
-  if (modelsStatus === 'error') return 'error';
-  if (modelsStatus === 'loading' || !modelsLoaded) return 'loading';
-  const hasFailureWarning = modelWarnings.some((warning) => {
-    if (warning.providerId && warning.providerId !== 'opendesign-account') return false;
-    return modality === 'text'
-      ? warning.code === 'text_catalog_failed' || warning.code === 'missing_runtime_key'
-      : warning.code === 'media_catalog_failed';
-  });
-  return hasFailureWarning ? 'error' : 'ready';
 }
 
 export function nodeUsesOpenDesignAccount(
@@ -491,7 +475,7 @@ export function resolveMappedOpenDesignModel(params: {
   accountStatus: AccountStatus | null | undefined;
 }): ModelDescriptor | undefined {
   const { node, nodeModality, modelId, currentModel, odModelsForModality, providers, accountStatus } = params;
-  if (!accountStatus?.signedIn || !modelId || nodeModality === 'text') return undefined;
+  if (!accountStatus?.signedIn || !modelId || modelId === CODEX_IMAGE_MODEL_ID || nodeModality === 'text') return undefined;
   if (!providers.some((p) => p.kind === 'opendesign-account' && p.enabled)) return undefined;
   const atlasHasApiKey = providers.some((p) => p.kind === 'atlascloud' && p.enabled && p.hasApiKey);
   if (atlasHasApiKey) return undefined;
@@ -572,6 +556,9 @@ export function evaluateNodeModelAvailability(
     return { ready: true, catalogState };
   }
 
+  if (node.type === 'image' && modelId === CODEX_IMAGE_MODEL_ID) {
+    return codexImageAvailability(currentModel, node.data.mode, catalogState, input.locale);
+  }
   const channel = providers.find((item) => item.id === node.data.providerId);
   if (node.type === 'image' && currentModel?.providerKind === 'openai-compatible' && isModelAvailable(currentModel)) {
     const baseUrl = providers.find(item => item.id === currentModel.providerId)?.baseUrl ?? '';
@@ -1010,6 +997,7 @@ export function evaluateCanvasNodeAvailability(params: {
   modelsLoaded: boolean;
   modelsStatus?: CatalogLoadStatus;
   modelWarnings: readonly ModelCatalogWarning[];
+  locale?: Locale;
   isZh: boolean;
 }): NodeModelAvailability {
   const { node, models, textModels, selectedTextModelId, providers, accountStatus } = params;

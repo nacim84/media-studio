@@ -1,6 +1,6 @@
 import type { AccountStatus, CanvasNode, ModelDescriptor, ProviderConfig } from '../../../shared/types.ts';
 import { isArkProvider, isArkVideoModel, missingArkKey, requiresCompatibleKey } from '../../../shared/compatible-provider.ts';
-import { isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
+import { CODEX_IMAGE_MODEL_ID, isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
 
 const LOCAL_ONLY_NODE_TYPES = new Set<CanvasNode['type']>([
   'editor',
@@ -17,7 +17,7 @@ export function isOpenDesignAccountEnabled(
 }
 
 export function isLocalOnlyNode(node: CanvasNode): boolean {
-  if (LOCAL_ONLY_NODE_TYPES.has(node.type)) return true;
+  if (LOCAL_ONLY_NODE_TYPES.has(node.type) || (node.type === 'image' && node.data.model?.trim() === CODEX_IMAGE_MODEL_ID)) return true;
   if (
     node.type === 'text' &&
     !node.data.model?.trim() &&
