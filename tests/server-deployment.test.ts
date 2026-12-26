@@ -18,10 +18,13 @@ test('Dokploy single-user mode opts into hosted access without changing local de
   ]);
   assert.equal(hosted.canAccessProject?.(new Request('https://studio.example.com'), 'project'), true);
   assert.equal(hosted.initialProxy, initialProxy);
+  assert.equal(hosted.enableCodexImage, true);
 
   const local = serverEntryOptions({}, false, false, undefined);
   assert.equal(local.host, undefined);
   assert.equal(local.canAccessProject, undefined);
   assert.equal(local.trustedOrigins, undefined);
+  assert.equal(local.enableCodexImage, true);
+  assert.equal(serverEntryOptions({}, false, true, undefined).enableCodexImage, false);
   await local.initialProxy;
 });

@@ -10,6 +10,7 @@ import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 export const en = {
   review: { captions: 'Subtitles', version: 'Version', download: 'Download' },
+  codexImage: { unavailable: 'Codex Image is unavailable on this OpenTV host.', textOnly: 'Codex Image only supports Text to Image.' },
   exportTask: enExportTask, editorSave: enEditorSave, stageActors: enStageActors,
   editorCaptions: { applyAll: 'Apply to all subtitles', burnHint: 'Burn subtitles into MP4 and save a separate .srt' },
   agentStatus: {

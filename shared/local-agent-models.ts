@@ -2,6 +2,8 @@ import type { LocalAgentInfo, ModelDescriptor } from './types.ts';
 
 export const LOCAL_CODING_AGENT_PROVIDER_ID = 'local-agent';
 export const LOCAL_CODING_AGENT_MODEL_PREFIX = 'local-agent/';
+export const CODEX_IMAGE_MODEL_ID = 'codex:image';
+export const CODEX_IMAGE_PROVIDER_ID = 'codex-image';
 
 /**
  * Local agents whose CLI adapters cannot enforce read-only / plan execution

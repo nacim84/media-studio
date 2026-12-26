@@ -151,6 +151,7 @@ import {
   createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
 } from './providers/store.ts';
 import { isModelAvailable } from '../shared/model-capabilities.ts';
+import { CODEX_IMAGE_MODEL_ID } from '../shared/local-agent-models.ts';
 import { currentTextTarget } from './agents/text-target.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
@@ -206,6 +207,8 @@ const STATIC_MIME_TYPES: Record<string, string> = {
 
 export interface ServerOptions {
   jobLimits?: JobLimits;
+  // Only process entries with a dedicated local user may share the host's Codex login.
+  enableCodexImage?: boolean;
   // Standalone owns the entire local store. A hosted adapter must supply
   // authorization before sharing a backend between users.
   canAccessProject?: (request: Request, projectId: string) => boolean;
@@ -315,12 +318,8 @@ export async function createServer(
   loadLocalEnvOnce(REPO_ROOT);
 
   const host = options.host ?? '127.0.0.1';
-  const configuredPort =
-    options.port ?? Number(process.env.OPENTV_PORT || process.env.PORT || DEFAULT_OPENTV_PORT);
-  const webDistDir = path.resolve(
-    options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'),
-  );
-
+  const configuredPort = options.port ?? Number(process.env.OPENTV_PORT || process.env.PORT || DEFAULT_OPENTV_PORT);
+  const webDistDir = path.resolve(options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'));
   const store = new ProjectStore(options.projectsDir, { hosted: !!options.canAccessProject });
   const env = process.env;
   const desktopApp = env.OPENTV_DESKTOP_APP === '1';
@@ -338,10 +337,10 @@ export async function createServer(
     });
 
   const watcher = new ProjectWatcher(250);
-  store.onWrite = (projectId: string) => {
-    watcher.markInternalWrite(projectId);
-  };
-  const providers = options.configPath ? new ProviderService(options.configPath) : getProviderService();
+  store.onWrite = (projectId) => watcher.markInternalWrite(projectId);
+  const providers = options.configPath || options.enableCodexImage
+    ? new ProviderService(options.configPath, undefined, options.enableCodexImage ? env : undefined)
+    : getProviderService();
 
   let initialPolicy: Promise<void> | undefined;
   const autoDetect = () => !initialPolicy && config().killSwitches?.localAgentsAutoDetect !== false;
@@ -2717,6 +2716,7 @@ export async function createServer(
         if (typeof raw !== 'string') continue;
         const modelId = raw.trim();
         if (!modelId || modelId === prevDefaults[modality]) continue;
+        if (modelId === CODEX_IMAGE_MODEL_ID) return c.json({ error: 'Select Codex Image on an Image node, not as a settings default.' }, 400);
         changed.push({ modality, modelId });
       }
       if (changed.length > 0) {

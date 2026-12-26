@@ -121,9 +121,15 @@ Depuis le poste local, avec `socat`, un accès SSH par clé au VPS et `nsenter` 
 
 Le port local `1455` doit être libre. Ouvrir le lien affiché par Codex dans le navigateur **de ce poste**, se connecter avec son compte ChatGPT et laisser le terminal ouvert jusqu'à la confirmation. Le relais s'arrête à la fin de la commande. Vérifier ensuite avec `docker exec <conteneur> codex login status` sur le VPS : le résultat attendu est `Logged in using ChatGPT`.
 
-Dans OpenTV, sélectionner ensuite **Paramètres → Local Agents → Codex → Use in this project**.
+Pour utiliser l’agent Codex intégré, sélectionner **Paramètres → Local Agents → Codex → Use in this project**.
 
-### Images Codex et montage MP4 local
+### Générer une image dans OpenTV
+
+L’image Docker fournit Codex CLI et FFmpeg (utilisé pour vérifier le PNG). Après connexion de Codex CLI 0.179.0 ou plus récent avec ChatGPT, actualiser la liste des modèles d’OpenTV. Sur le canevas, ajouter ou sélectionner un nœud **Image**, saisir une description et choisir **Codex Image** dans le sélecteur de modèles. Lancer le nœud : l’image est enregistrée dans les médias du projet. Aucune clé API ni aucun fournisseur OpenTV payant ne sont utilisés par ce modèle ; la génération dépend de l’accès et des limites du compte ChatGPT connecté sur le VPS.
+
+**Codex Image** accepte uniquement le texte ; les images de référence, l’upscale et la génération de vidéo ne sont pas pris en charge. Les dimensions sont des indications à Codex, pas une garantie. L’éditeur d’OpenTV peut ensuite assembler les images en MP4 sans fournisseur vidéo.
+
+### Images Codex et montage MP4 depuis le terminal
 
 Installer [`opentv-codex-media`](../integrations/codex/opentv-codex-media/SKILL.md) dans `$CODEX_HOME/skills/opentv-codex-media/SKILL.md`, dans le conteneur et sous l'utilisateur `opentv`. Ce dossier est conservé dans `opentv-runtime`.
 

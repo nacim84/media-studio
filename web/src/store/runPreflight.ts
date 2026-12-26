@@ -80,6 +80,7 @@ export async function evaluateNodesForRun(
       modelsLoaded,
       modelsStatus,
       modelWarnings,
+      locale,
       isZh: locale === 'zh-CN',
     }),
   }));
