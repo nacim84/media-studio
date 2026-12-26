@@ -1,6 +1,7 @@
 import { compression, compressedStream } from './archive-output.ts';
 import { isWorkflowSource } from '../../shared/media-refs.ts';
 import { BRAND } from '../../shared/brand.ts';
+import { defaultCanvasName } from '../../shared/canvas-names.ts';
 import type { ZipFile } from 'yauzl';
 import { archiveEntries, extractFile, isSafeArchiveRelativePath, readDocument, withArchive } from './archive-reader.ts';
 import { addHiddenInteractivePosterFiles, collectInteractiveArchiveRecords, extractInteractiveArchiveStories, writeInteractiveArchiveStory } from './archive-interactive.ts';
@@ -741,13 +742,12 @@ async function importProject(store: ProjectStore, zip: ZipFile, opts: ProjectImp
       linkedExternal: false,
       updatedAt: now,
     };
-
     if (!importedMeta.canvases || importedMeta.canvases.length === 0) {
       const fallbackCanvas: CanvasDocument = {
         schemaVersion: PROJECT_SCHEMA_VERSION,
         id: 'canvas-1',
         projectId: newProjectId,
-        name: '画布 1',
+        name: defaultCanvasName(1),
         nodes: [],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -762,7 +762,7 @@ async function importProject(store: ProjectStore, zip: ZipFile, opts: ProjectImp
       importedMeta.canvases = [
         {
           id: 'canvas-1',
-          name: '画布 1',
+          name: fallbackCanvas.name,
           file: 'canvases/canvas-1.canvas.json',
           order: 0,
           nodeCount: 0,

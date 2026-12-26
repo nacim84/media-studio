@@ -766,7 +766,6 @@ export class TemplateStore {
       kind,
       aspectRatio: template.aspectRatio,
       tags: template.tags,
-      initialCanvasName: '画布 1',
       initialNodes: nodes,
       initialEdges: edges,
     });
