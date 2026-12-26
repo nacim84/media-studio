@@ -115,6 +115,7 @@ export const spawnManaged = ((file: string, args: string[] | SpawnOptions = [], 
 
 interface CommandOptions {
   input?: string;
+  onStdout?: (stdout: Buffer) => void;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
@@ -175,5 +176,6 @@ export async function runCommand(file: string, args: string[], options: CommandO
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
+    options.onStdout?.(Buffer.concat(stdout));
   }
 }

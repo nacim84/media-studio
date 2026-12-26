@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, watch, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -58,7 +58,12 @@ if (args.includes('--version')) {
   } else {
     fs.writeFileSync(path.join(dir, name), Buffer.from('${png}', 'base64'));
   }
-  console.log(JSON.stringify({ type: 'turn.completed' }));
+  if (prompt === 'cancel after image') {
+    fs.writeFileSync(path.join(home, 'image-ready'), '1');
+    setInterval(() => {}, 1000);
+  } else {
+    console.log(JSON.stringify({ type: 'turn.completed' }));
+  }
 }
 `, { mode: 0o700 });
   const config = path.join(root, 'config.json');
@@ -119,4 +124,19 @@ test('Codex Image refuses a key login, incompatible routes and non-regular outpu
   }).ready, false);
   await assert.rejects(() => service.generateImage({ ...request, beforeDispatch }), /Sign in to Codex with ChatGPT/);
   assert.equal((await readFile(path.join(home, 'submitted'), 'utf8')).trim().split('\n').length, 1);
+});
+
+test('cancelling Codex after it writes a PNG removes that turn’s temporary output', { skip: process.platform === 'win32' }, async t => {
+  const { home, service } = await fixture(t);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const files = watch(home, { signal: AbortSignal.timeout(5000) });
+  const ready = (async () => {
+    for await (const event of files) if (event.filename === 'image-ready') return;
+  })();
+  const stopped = assert.rejects(() => service.generateImage({ ...request, prompt: 'cancel after image', signal: controller.signal }), /cancelled/);
+  await ready;
+  controller.abort(new Error('cancelled'));
+  await stopped;
+  assert.deepEqual(await readdir(path.join(home, 'generated_images')), []);
 });

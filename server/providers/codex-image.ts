@@ -49,34 +49,31 @@ export async function inspectCodexImage(base: NodeJS.ProcessEnv, signal?: AbortS
   return { bin, env };
 }
 
-async function readGeneratedImage(home: string, stdout: string): Promise<MediaAssetBuffer> {
+async function generatedImageDir(home: string, stdout?: Buffer): Promise<string | undefined> {
   // shortcut: exec JSONL does not publish image items in Codex 0.179. Use its per-thread output folder until exec exposes savedPath.
-  let threadId: string | undefined;
-  for (const line of stdout.split('\n')) {
-    if (!line.trim()) continue;
-    const event = JSON.parse(line) as { type?: string; thread_id?: string };
-    if (event.type === 'thread.started' && typeof event.thread_id === 'string') {
-      threadId = event.thread_id;
-      break;
-    }
-  }
-  if (!threadId || !threadIdPattern.test(threadId)) throw new Error('Missing Codex thread.');
-  const dir = path.join(await realpath(home), 'generated_images', threadId);
-  if (await realpath(dir) !== dir) throw new Error('Unexpected image directory.');
+  if (!stdout?.length) return;
   try {
-    const files = (await readdir(dir, { withFileTypes: true })).filter(file => imageNamePattern.test(file.name));
-    if (files.length !== 1 || !files[0].isFile()) throw new Error('Expected exactly one generated PNG.');
-    const image = path.join(dir, files[0].name);
-    const info = await lstat(image);
-    if (!info.isFile() || info.size > 50 * 1024 ** 2) throw new Error('Invalid image file.');
-    const buffer = await readFile(image);
-    if (buffer.length <= pngSignature.length || !buffer.subarray(0, pngSignature.length).equals(pngSignature)) {
-      throw new Error('Invalid PNG output.');
-    }
-    return { buffer, mimeType: 'image/png' };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    const event = JSON.parse(stdout.toString('utf8').trimStart().split('\n', 1)[0]) as { type?: string; thread_id?: string };
+    if (event.type !== 'thread.started' || typeof event.thread_id !== 'string' || !threadIdPattern.test(event.thread_id)) return;
+    const dir = path.join(await realpath(home), 'generated_images', event.thread_id);
+    return await realpath(dir) === dir ? dir : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException)?.code === 'ENOENT') return undefined;
+    throw error;
   }
+}
+
+async function readGeneratedImage(dir: string): Promise<MediaAssetBuffer> {
+  const files = (await readdir(dir, { withFileTypes: true })).filter(file => imageNamePattern.test(file.name));
+  if (files.length !== 1 || !files[0].isFile()) throw new Error('Expected exactly one generated PNG.');
+  const image = path.join(dir, files[0].name);
+  const info = await lstat(image);
+  if (!info.isFile() || info.size > 50 * 1024 ** 2) throw new Error('Invalid image file.');
+  const buffer = await readFile(image);
+  if (buffer.length <= pngSignature.length || !buffer.subarray(0, pngSignature.length).equals(pngSignature)) {
+    throw new Error('Invalid PNG output.');
+  }
+  return { buffer, mimeType: 'image/png' };
 }
 
 export async function generateCodexImage(
@@ -85,6 +82,8 @@ export async function generateCodexImage(
 ): Promise<MediaAssetBuffer> {
   const home = path.resolve(client.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex'));
   const cwd = await mkdtemp(path.join(tmpdir(), 'opentv-codex-image-'));
+  let transcript: Buffer | undefined;
+  let dir: string | undefined;
   try {
     const command = await agentInvocation(client.bin, [
       'exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral', '--json', '--sandbox', 'read-only',
@@ -102,23 +101,26 @@ export async function generateCodexImage(
       background: req.background,
     });
     await req.beforeDispatch?.();
-    let stdout: string;
     try {
-      ({ stdout } = await runCommand(command.bin, command.args, {
+      await runCommand(command.bin, command.args, {
         cwd, env: { ...client.env, ...command.spawnOptions?.env, CODEX_HOME: home }, input,
         signal: req.signal, timeout: 300_000, maxBuffer: 8 * 1024 ** 2,
-      }));
+        onStdout: stdout => { transcript = stdout; },
+      });
     } catch (error) {
       req.signal?.throwIfAborted();
       if ((error as NodeJS.ErrnoException)?.code === 'ETIMEDOUT') throw new Error('Codex image generation timed out.');
       throw new Error('Codex image generation failed. Check the ChatGPT sign-in and Codex usage limits on the OpenTV host.');
     }
     try {
-      return await readGeneratedImage(home, stdout);
+      dir = await generatedImageDir(home, transcript);
+      if (!dir) throw new Error('Missing Codex image directory.');
+      return await readGeneratedImage(dir);
     } catch {
       throw new Error('Codex did not return a usable image. Check that built-in image generation is available to this ChatGPT account.');
     }
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    const output = dir ?? await generatedImageDir(home, transcript);
+    await Promise.all([rm(cwd, { recursive: true, force: true }), output && rm(output, { recursive: true, force: true })]);
   }
 }
