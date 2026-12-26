@@ -80,7 +80,7 @@ Une nouvelle image peut être reconstruite sans perdre les projets ni la session
 
 ## Codex CLI sur le VPS
 
-L'image OpenTV inclut Codex CLI. Après le premier déploiement ou une mise à jour de l'image, authentifier Codex depuis le VPS avec le flux par code d'appareil :
+L'image OpenTV inclut Codex CLI. Si Codex n'est pas encore connecté, essayer d'abord la connexion par code d'appareil depuis le VPS :
 
 ```bash
 docker ps --filter label=com.docker.compose.service=opentv
@@ -95,6 +95,39 @@ docker exec <conteneur> codex login status
 ```
 
 Le nom du conteneur peut varier : le retrouver avec `docker ps`. La session est conservée dans le volume `opentv-runtime` et reste disponible après recréation du conteneur. Codex tourne dans le conteneur, sous l'utilisateur `opentv`, et travaille avec les projets accessibles à OpenTV ; il ne s'agit pas d'un LLM fournisseur à ajouter dans `OPENTV_BASIC_AUTH_USERS`.
+
+### Connexion navigateur sans code d'appareil
+
+Si OpenAI refuse le code malgré l'option activée dans ChatGPT, utiliser `codex login` avec un relais SSH. Le navigateur répond sur `127.0.0.1:1455` **sur le poste local** ; le relais transmet cette réponse au même port **dans le conteneur**. Aucun port Docker ou Traefik n'est à publier.
+
+Depuis le poste local, avec `socat`, un accès SSH par clé au VPS et `nsenter` et `nc` sur le VPS :
+
+```bash
+(
+  set -e
+  VPS=root@ADRESSE_DU_VPS
+  CONTENEUR=NOM_DU_CONTENEUR_OPENTV
+  PID=$(ssh "$VPS" "docker inspect -f '{{.State.Pid}}' '$CONTENEUR'")
+  [[ "$PID" =~ ^[1-9][0-9]*$ ]]
+
+  socat TCP4-LISTEN:1455,bind=127.0.0.1,reuseaddr,fork \
+    "EXEC:ssh -oBatchMode=yes -oStrictHostKeyChecking=yes $VPS nsenter -t $PID -n nc 127.0.0.1 1455,nofork" &
+  RELAIS=$!
+  trap 'kill "$RELAIS" 2>/dev/null || true' EXIT
+
+  ssh -tt "$VPS" "docker exec -it -e BROWSER=true '$CONTENEUR' codex login"
+)
+```
+
+Le port local `1455` doit être libre. Ouvrir le lien affiché par Codex dans le navigateur **de ce poste**, se connecter avec son compte ChatGPT et laisser le terminal ouvert jusqu'à la confirmation. Le relais s'arrête à la fin de la commande. Vérifier ensuite avec `docker exec <conteneur> codex login status` sur le VPS : le résultat attendu est `Logged in using ChatGPT`.
+
+Dans OpenTV, sélectionner ensuite **Paramètres → Local Agents → Codex → Use in this project**.
+
+### Images Codex et montage MP4 local
+
+Installer [`opentv-codex-media`](../integrations/codex/opentv-codex-media/SKILL.md) dans `$CODEX_HOME/skills/opentv-codex-media/SKILL.md`, dans le conteneur et sous l'utilisateur `opentv`. Ce dossier est conservé dans `opentv-runtime`.
+
+Le skill est visible dans Codex, mais lors du test sur Dokploy, la session intégrée d'OpenTV en mode **Full** n'a pas réussi à appeler `image_gen`. Le parcours vérifié utilise `codex exec` dans le conteneur, avec la connexion ChatGPT et le skill `$imagegen`, puis FFmpeg local et l'import des fichiers dans le projet. Cela ne change pas les fournisseurs des nœuds Image et Vidéo et ne produit pas de vidéo générative.
 
 ## ElevenLabs TTS via Bifrost
 
