@@ -42,7 +42,6 @@ import {
 } from '../../shared/model-presets.ts';
 import {
   canonicalizeAudioRequest,
-  canonicalizeImageMode,
   canonicalizeVideoMode,
   inferModeFromModelId,
   isModelAvailable,
@@ -53,7 +52,7 @@ import {
   reconcileNodeParamsForModel,
   speechVoiceState,
 } from '../../shared/model-capabilities.ts';
-import { imageReferenceModelError, NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
+import { imageReferenceModelError, NodeValidationError, normalizeImageMode, normalizeVideoMode } from '../../shared/node-validation.ts';
 import { buildProviderConnectionFailure, classifyProviderConnectionError } from '../../shared/provider-errors.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import type {
@@ -1635,7 +1634,7 @@ export class ProviderService {
           ((explicitProviderId || requireProvider) && explicitProviderId !== CODEX_IMAGE_PROVIDER_ID)) {
         throw new ModelUnavailableError(rawId, 'Codex Image is unavailable for this request. No fallback is authorized.');
       }
-      if ((context?.mode && canonicalizeImageMode(context.mode) !== 'text-to-image') ||
+      if (normalizeImageMode(context?.mode, rawId) !== 'text-to-image' ||
           context?.hasReferenceImages || context?.consistencyImagePaths?.length) {
         throw new ModelUnavailableError(rawId, 'Codex Image supports text-to-image only. Remove image inputs or choose another model.');
       }

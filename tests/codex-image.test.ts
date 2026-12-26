@@ -17,7 +17,7 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgA
 const request = { model: CODEX_IMAGE_MODEL_ID, providerId: CODEX_IMAGE_PROVIDER_ID, prompt: 'Alpine sunrise' };
 const node: CanvasNode = {
   id: 'keyframe', type: 'image', position: { x: 250, y: 180 },
-  data: { nodeType: 'image', status: 'idle', label: 'Keyframe', model: request.model, providerId: request.providerId, prompt: request.prompt },
+  data: { nodeType: 'image', status: 'idle', label: 'Keyframe', model: request.model, providerId: request.providerId, prompt: request.prompt, mode: ' ' },
 };
 
 async function fixture(t: TestContext) {
@@ -93,6 +93,7 @@ test('Codex Image is an explicit node model and saves one local CLI PNG as an Op
   assert.equal(selectMediaModel(models, [], false, 'image', undefined, 'text-to-image'), undefined);
   assert.deepEqual(defaultModelChoices(models).image, []);
   assert.deepEqual(modelDefaults(models, { image: CODEX_IMAGE_MODEL_ID }), {});
+  assert.equal((await service.resolveModel(request.model, 'image', request.providerId, undefined, { mode: ' ' })).model.id, request.model);
   assert.equal(needsProviderSetupForNode(node, null, [], true, models), false);
   assert.equal(evaluateCanvasNodeAvailability({
     node, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [], isZh: false,
