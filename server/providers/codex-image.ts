@@ -5,6 +5,7 @@ import { parse as parseToml } from 'smol-toml';
 import { agentInvocation } from '../agents/invocation.ts';
 import { runCommand } from '../child-processes.ts';
 import { findExecutable, pathCandidates, toolPath } from '../executables.ts';
+import { validateMediaFile } from '../media/validate-media.ts';
 import type { ImageGenerationRequest, MediaAssetBuffer } from './store.ts';
 
 const threadIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -75,14 +76,15 @@ async function generatedImageDir(home: string, stdout?: Buffer): Promise<string 
   }
 }
 
-async function readGeneratedImage(dir: string): Promise<MediaAssetBuffer> {
+async function readGeneratedImage(dir: string, signal?: AbortSignal): Promise<MediaAssetBuffer> {
   const files = (await readdir(dir, { withFileTypes: true })).filter(file => path.extname(file.name).toLowerCase() === '.png');
   if (files.length !== 1 || !files[0].isFile()) throw new Error('Expected exactly one generated PNG.');
   const image = path.join(dir, files[0].name);
   const info = await lstat(image);
   if (!info.isFile() || info.size > 50 * 1024 ** 2) throw new Error('Invalid image file.');
+  const media = await validateMediaFile(image, 'image', { signal });
   const buffer = await readFile(image);
-  if (buffer.length <= pngSignature.length || !buffer.subarray(0, pngSignature.length).equals(pngSignature)) {
+  if (!media.ok || !buffer.subarray(0, pngSignature.length).equals(pngSignature)) {
     throw new Error('Invalid PNG output.');
   }
   return { buffer, mimeType: 'image/png' };
@@ -127,8 +129,9 @@ export async function generateCodexImage(
     try {
       dir = await generatedImageDir(home, transcript);
       if (!dir) throw new Error('Missing Codex image directory.');
-      return await readGeneratedImage(dir);
+      return await readGeneratedImage(dir, req.signal);
     } catch {
+      req.signal?.throwIfAborted();
       throw new Error('Codex did not return a usable image. Check that built-in image generation is available to this ChatGPT account.');
     }
   } finally {

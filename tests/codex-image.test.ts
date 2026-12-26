@@ -62,7 +62,8 @@ if (args.includes('--version')) {
   if (prompt === 'symlink') {
     fs.symlinkSync(path.join(home, 'auth-mode'), path.join(dir, name));
   } else {
-    fs.writeFileSync(path.join(dir, name), Buffer.from('${png}', 'base64'));
+    const image = Buffer.from('${png}', 'base64');
+    fs.writeFileSync(path.join(dir, name), prompt === 'truncated image' ? image.subarray(0, 9) : image);
   }
   if (prompt === 'read-only output dir') fs.chmodSync(dir, 0o500);
   if (prompt === 'cancel after image') {
@@ -137,6 +138,7 @@ test('Codex Image refuses a key login, incompatible routes and non-regular outpu
   await assert.rejects(() => readFile(path.join(home, 'submitted')), { code: 'ENOENT' });
 
   await assert.rejects(() => service.generateImage({ ...request, prompt: 'symlink' }), /did not return a usable image/);
+  await assert.rejects(() => service.generateImage({ ...request, prompt: 'truncated image' }), /did not return a usable image/);
   assert.equal(await readFile(path.join(home, 'auth-mode'), 'utf8'), 'ChatGPT');
   await writeFile(path.join(home, 'auth-mode'), 'API key');
   const models = await service.listModels({ providerId: CODEX_IMAGE_PROVIDER_ID, refresh: true });
@@ -146,7 +148,7 @@ test('Codex Image refuses a key login, incompatible routes and non-regular outpu
   }).ready, false);
   await assert.rejects(() => createWorkflowProviderAdapter(service).validateMediaBindings([node]), /Sign in to Codex with ChatGPT/);
   await assert.rejects(() => service.generateImage({ ...request, beforeDispatch }), /Sign in to Codex with ChatGPT/);
-  assert.equal((await readFile(path.join(home, 'submitted'), 'utf8')).trim().split('\n').length, 1);
+  assert.equal((await readFile(path.join(home, 'submitted'), 'utf8')).trim().split('\n').length, 2);
 });
 
 test('cancelling Codex after it writes a PNG removes that turn’s temporary output', { skip: process.platform === 'win32' }, async t => {
