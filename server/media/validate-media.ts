@@ -220,7 +220,7 @@ async function runFfprobe(
   }
 }
 
-async function decodeWithFfmpeg(
+export async function decodeWithFfmpeg(
   ffmpeg: string,
   filePath: string,
   kind: MediaInputKind,

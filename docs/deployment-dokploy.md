@@ -98,7 +98,7 @@ Le nom du conteneur peut varier : le retrouver avec `docker ps`. La session est 
 
 ### Générer une image dans OpenTV
 
-Après connexion de Codex CLI 0.179.0 ou plus récent avec ChatGPT, actualiser la liste des modèles d’OpenTV. Sur le canevas, ajouter ou sélectionner un nœud **Image**, saisir une description et choisir **Codex Image** dans le sélecteur de modèles. Lancer le nœud : l’image est enregistrée dans les médias du projet. Aucune clé API ni aucun fournisseur OpenTV payant ne sont utilisés par ce modèle ; la génération dépend de l’accès et des limites du compte ChatGPT connecté sur le VPS.
+L’image Docker fournit Codex CLI et FFmpeg (utilisé pour vérifier le PNG). Après connexion de Codex CLI 0.179.0 ou plus récent avec ChatGPT, actualiser la liste des modèles d’OpenTV. Sur le canevas, ajouter ou sélectionner un nœud **Image**, saisir une description et choisir **Codex Image** dans le sélecteur de modèles. Lancer le nœud : l’image est enregistrée dans les médias du projet. Aucune clé API ni aucun fournisseur OpenTV payant ne sont utilisés par ce modèle ; la génération dépend de l’accès et des limites du compte ChatGPT connecté sur le VPS.
 
 **Codex Image** accepte uniquement le texte ; les images de référence, l’upscale et la génération de vidéo ne sont pas pris en charge. Les dimensions sont des indications à Codex, pas une garantie. L’éditeur d’OpenTV peut ensuite assembler les images en MP4 sans fournisseur vidéo.
 

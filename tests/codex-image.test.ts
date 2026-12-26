@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID } from '../shared/local-agent-models.ts';
 import { selectMediaModel } from '../shared/model-capabilities.ts';
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
@@ -13,6 +14,7 @@ import { defaultModelChoices, modelDefaults } from '../web/src/platform/models.t
 import { needsProviderSetupForNode } from '../web/src/utils/providerReadiness.ts';
 import type { CanvasNode } from '../shared/types.ts';
 
+const skip = process.platform === 'win32' || !(await resolveMediaBinaries()).ffmpeg;
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
 const request = { model: CODEX_IMAGE_MODEL_ID, providerId: CODEX_IMAGE_PROVIDER_ID, prompt: 'Alpine sunrise' };
 const node: CanvasNode = {
@@ -63,7 +65,8 @@ if (args.includes('--version')) {
     fs.symlinkSync(path.join(home, 'auth-mode'), path.join(dir, name));
   } else {
     const image = Buffer.from('${png}', 'base64');
-    fs.writeFileSync(path.join(dir, name), prompt === 'truncated image' ? image.subarray(0, 9) : image);
+    const noPixels = Buffer.concat([image.subarray(0, 33), image.subarray(-12)]);
+    fs.writeFileSync(path.join(dir, name), prompt === 'truncated image' ? noPixels : image);
   }
   if (prompt === 'read-only output dir') fs.chmodSync(dir, 0o500);
   if (prompt === 'cancel after image') {
@@ -84,7 +87,7 @@ if (args.includes('--version')) {
   return { root, home, config, service };
 }
 
-test('Codex Image is an explicit node model and saves one local CLI PNG as an OpenTV output', { skip: process.platform === 'win32' }, async t => {
+test('Codex Image is an explicit node model and saves one local CLI PNG as an OpenTV output', { skip }, async t => {
   const { root, home, config, service } = await fixture(t);
   await writeFile(path.join(home, 'config.toml'), 'cli_auth_credentials_store = "keyring"\nmodel_provider = "custom-provider"\n');
   const models = await service.listModels({ providerId: CODEX_IMAGE_PROVIDER_ID, modality: 'image' });
@@ -128,7 +131,7 @@ test('Codex Image is an explicit node model and saves one local CLI PNG as an Op
   assert.equal(input.prompt, request.prompt);
 });
 
-test('Codex Image refuses a key login, incompatible routes and non-regular output without cloud fallback', { skip: process.platform === 'win32' }, async t => {
+test('Codex Image refuses a key login, incompatible routes and non-regular output without cloud fallback', { skip }, async t => {
   const { home, service } = await fixture(t);
   const beforeDispatch = () => Promise.reject(new Error('not authorized'));
   await assert.rejects(() => service.generateImage({ ...request, beforeDispatch }), /not authorized/);
@@ -151,7 +154,7 @@ test('Codex Image refuses a key login, incompatible routes and non-regular outpu
   assert.equal((await readFile(path.join(home, 'submitted'), 'utf8')).trim().split('\n').length, 2);
 });
 
-test('cancelling Codex after it writes a PNG removes that turn’s temporary output', { skip: process.platform === 'win32' }, async t => {
+test('cancelling Codex after it writes a PNG removes that turn’s temporary output', { skip }, async t => {
   const { home, service } = await fixture(t);
   const controller = new AbortController();
   t.after(() => controller.abort());
@@ -166,7 +169,7 @@ test('cancelling Codex after it writes a PNG removes that turn’s temporary out
   assert.deepEqual(await readdir(path.join(home, 'generated_images')), []);
 });
 
-test('a temporary file cleanup failure does not discard a valid Codex PNG', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+test('a temporary file cleanup failure does not discard a valid Codex PNG', { skip: skip || process.getuid?.() === 0 }, async t => {
   const { home, service } = await fixture(t);
   const output = path.join(home, 'generated_images');
   try {

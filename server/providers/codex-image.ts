@@ -5,7 +5,8 @@ import { parse as parseToml } from 'smol-toml';
 import { agentInvocation } from '../agents/invocation.ts';
 import { runCommand } from '../child-processes.ts';
 import { findExecutable, pathCandidates, toolPath } from '../executables.ts';
-import { validateMediaFile } from '../media/validate-media.ts';
+import { resolveMediaBinaries } from '../media/ffmpeg.ts';
+import { decodeWithFfmpeg } from '../media/validate-media.ts';
 import type { ImageGenerationRequest, MediaAssetBuffer } from './store.ts';
 
 const threadIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -31,12 +32,14 @@ async function authStoreArg(home: string) {
   return 'cli_auth_credentials_store="file"';
 }
 
-export type CodexImageClient = { bin: string; env: NodeJS.ProcessEnv; home: string; authStore: string };
+export type CodexImageClient = { bin: string; env: NodeJS.ProcessEnv; home: string; authStore: string; ffmpeg: string };
 
 export async function inspectCodexImage(base: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<{ error: string } | CodexImageClient> {
   const names = process.platform === 'win32' ? ['codex.exe', 'codex.cmd'] : ['codex'];
   const bin = await findExecutable(pathCandidates(names, toolPath(base)));
   if (!bin) return { error: 'Install Codex CLI 0.179.0 or newer on the OpenTV host.' };
+  const { ffmpeg } = await resolveMediaBinaries();
+  if (!ffmpeg) return { error: 'Install FFmpeg on the OpenTV host to validate generated images.' };
   const home = path.resolve(base.CODEX_HOME?.trim() || path.join(homedir(), '.codex'));
   const env = { ...cliEnv(base), CODEX_HOME: home };
   try {
@@ -54,7 +57,7 @@ export async function inspectCodexImage(base: NodeJS.ProcessEnv, signal?: AbortS
       env: { ...env, ...login.spawnOptions?.env }, signal, timeout: 5000,
     });
     if (!/\bLogged in using ChatGPT\b/i.test(auth.stdout + auth.stderr)) return { error: loginRequired };
-    return { bin, env, home, authStore };
+    return { bin, env, home, authStore, ffmpeg };
   } catch (error) {
     signal?.throwIfAborted();
     if ((error as {code?: unknown})?.code === 1) return { error: loginRequired };
@@ -76,15 +79,15 @@ async function generatedImageDir(home: string, stdout?: Buffer): Promise<string 
   }
 }
 
-async function readGeneratedImage(dir: string, signal?: AbortSignal): Promise<MediaAssetBuffer> {
+async function readGeneratedImage(dir: string, ffmpeg: string, signal?: AbortSignal): Promise<MediaAssetBuffer> {
   const files = (await readdir(dir, { withFileTypes: true })).filter(file => path.extname(file.name).toLowerCase() === '.png');
   if (files.length !== 1 || !files[0].isFile()) throw new Error('Expected exactly one generated PNG.');
   const image = path.join(dir, files[0].name);
   const info = await lstat(image);
   if (!info.isFile() || info.size > 50 * 1024 ** 2) throw new Error('Invalid image file.');
-  const media = await validateMediaFile(image, 'image', { signal });
   const buffer = await readFile(image);
-  if (!media.ok || !buffer.subarray(0, pngSignature.length).equals(pngSignature)) {
+  if (!buffer.subarray(0, pngSignature.length).equals(pngSignature) ||
+      !(await decodeWithFfmpeg(ffmpeg, image, 'image', buffer, signal)).ok) {
     throw new Error('Invalid PNG output.');
   }
   return { buffer, mimeType: 'image/png' };
@@ -129,7 +132,7 @@ export async function generateCodexImage(
     try {
       dir = await generatedImageDir(home, transcript);
       if (!dir) throw new Error('Missing Codex image directory.');
-      return await readGeneratedImage(dir, req.signal);
+      return await readGeneratedImage(dir, client.ffmpeg, req.signal);
     } catch {
       req.signal?.throwIfAborted();
       throw new Error('Codex did not return a usable image. Check that built-in image generation is available to this ChatGPT account.');
