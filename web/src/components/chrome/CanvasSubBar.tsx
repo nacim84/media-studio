@@ -1,6 +1,7 @@
 import { ExportJobActions, exportStage } from '../common/ExportJobActions';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { BRAND } from '@shared/brand';
+import { canvasDisplayName } from '@shared/canvas-names';
 import { mediaLimitMessage } from '@shared/media-limit';
 import type { WorkflowJob } from '@shared/types';
 import { formatQueuedReason, pendingOrderNotice, queueCopy, videoOrders } from '../../i18n/video-orders';
@@ -150,8 +151,7 @@ export function CanvasSubBar({ hostChrome = false, inert = false }: { hostChrome
   );
 
   if (!project) return null;
-
-  const canvases = project.canvases ?? [];
+  const canvases = (project.canvases ?? []).map(c => ({ ...c, name: canvasDisplayName(c.name) }));
   const currentCanvas = canvases.find(c => c.id === activeCanvasId);
   // The durable receipt below replaces local timeout entries, which would
   // otherwise keep saying "waiting" after the video was recovered.

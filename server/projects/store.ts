@@ -23,6 +23,7 @@ import lockfile from 'proper-lockfile';
 import type { ProjectAccess } from './source-access.ts';
 import { renameWithRetry } from '../rename-with-retry.ts';
 import { buildAssetUrl, isExternalAssetUrl, isSubtitlePath } from '../../shared/asset-urls.ts';
+import { canvasDisplayName, defaultCanvasName } from '../../shared/canvas-names.ts';
 import { canvasPortMode } from '../../shared/canvas-ports.ts';
 import { OFFICIAL_MATERIAL_PRESETS } from '../../shared/material-presets.ts';
 import { lipsyncConflictIssue, NodeValidationError } from '../../shared/node-validation.ts';
@@ -62,7 +63,6 @@ import {
 } from './schema.ts';
 
 export { buildAssetUrl };
-
 function validateNewLipsyncConnections(next: CanvasDocument, previousEdges: CanvasEdge[] = []) {
   const nodes = new Map(next.nodes.map(node => [node.id, node]));
   const existing = new Map(previousEdges.map(edge => [edge.id, edge]));
@@ -699,7 +699,7 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
     const canvasId = 'canvas-1';
-    const canvasName = input.initialCanvasName?.trim() || '画布 1';
+    const canvasName = input.initialCanvasName?.trim() || defaultCanvasName(1);
     const canvasFile = `canvases/${canvasId}.canvas.json`;
 
     const canvas: CanvasDocument = attachCanvasRevision({
@@ -870,7 +870,7 @@ export class ProjectStore {
           schemaVersion: PROJECT_SCHEMA_VERSION,
           id: canvasId,
           projectId: project.id,
-          name: '画布 1',
+          name: defaultCanvasName(1),
           nodes: [],
           edges: [],
           viewport: { x: 0, y: 0, zoom: 1 },
@@ -926,7 +926,7 @@ export class ProjectStore {
         schemaVersion: PROJECT_SCHEMA_VERSION,
         id: canvasId,
         projectId: id,
-        name: '画布 1',
+        name: defaultCanvasName(1),
         nodes: [],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -946,7 +946,7 @@ export class ProjectStore {
         canvases: [
           {
             id: canvasId,
-            name: '画布 1',
+            name: canvas.name,
             file: canvasFile,
             order: 0,
             nodeCount: 0,
@@ -1037,12 +1037,12 @@ export class ProjectStore {
       const id = input.id
         ? sanitizeId(input.id)
         : `canvas-${nextOrder + 1}-${randomUUID().slice(0, 4)}`;
-      const existingNames = new Set(project.canvases.map((c) => c.name));
+      const existingNames = new Set(project.canvases.map((c) => canvasDisplayName(c.name)));
       let nextNum = nextOrder + 1;
-      while (existingNames.has(`画布 ${nextNum}`)) {
+      while (existingNames.has(defaultCanvasName(nextNum))) {
         nextNum += 1;
       }
-      const name = input.name?.trim() || `画布 ${nextNum}`;
+      const name = input.name?.trim() || defaultCanvasName(nextNum);
       const file = `canvases/${id}.canvas.json`;
       const now = new Date().toISOString();
 

@@ -56,6 +56,8 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
     try {
       const { store, app } = handle;
       const { project, canvas: c1 } = await store.createProject({ name: 'OPEND-7074 Lock & Dedup' });
+      assert.equal(c1.name, 'Canvas 1');
+      assert.equal(project.canvases[0].name, 'Canvas 1');
 
       // Last remaining canvas returns HTTP 400
       const resLast = await app.request(`/api/projects/${project.id}/canvases/${c1.id}`, {
@@ -72,19 +74,20 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       // Delete-then-create unnamed canvas must not collide with existing names
       const c2 = await store.createCanvas(project.id);
       const c3 = await store.createCanvas(project.id);
-      assert.equal(c2.name, '画布 2');
-      assert.equal(c3.name, '画布 3');
+      assert.equal(c2.name, 'Canvas 2');
+      assert.equal(c3.name, 'Canvas 3');
 
+      await store.updateCanvas(project.id, c3.id, { name: '画布 3' });
       await store.deleteCanvas(project.id, c1.id);
       const c4 = await store.createCanvas(project.id);
       const afterDedup = await store.listCanvases(project.id);
       const names = afterDedup.map((c) => c.name);
       assert.equal(new Set(names).size, names.length, `Expected unique auto names, got: ${names.join(', ')}`);
-      assert.equal(c4.name, '画布 4');
+      assert.equal(c4.name, 'Canvas 4', 'New defaults must not reuse a legacy default number');
 
       // Explicit duplicate names are still supported with distinct IDs
-      const dupNamed = await store.createCanvas(project.id, { name: '画布 2' });
-      assert.equal(dupNamed.name, '画布 2');
+      const dupNamed = await store.createCanvas(project.id, { name: 'Canvas 2' });
+      assert.equal(dupNamed.name, 'Canvas 2');
       assert.notEqual(dupNamed.id, c2.id);
 
       // Concurrent updateProject + deleteCanvas + createCanvas must serialize via withProjectLock
@@ -165,7 +168,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
     t.after(() => handle.close());
     {
       const { store } = handle;
-      const { project, canvas: c1 } = await store.createProject({ name: 'OPEND-7074 E2E 项目' });
+      const { project, canvas: c1 } = await store.createProject({ name: 'OPEND-7074 E2E 项目', initialCanvasName: '画布 1' });
       await store.addNode(project.id, c1.id, {
         type: 'text',
         position: { x: 120, y: 120 },
@@ -184,7 +187,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       });
       const c2WithNodes = await store.createCanvas(project.id, {
         id: 'canvas-2-nodes',
-        name: '画布 2',
+        name: 'Canvas 2',
         activate: false,
       });
       await store.addNode(project.id, c2WithNodes.id, {
@@ -199,7 +202,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       });
       const c3Empty = await store.createCanvas(project.id, {
         id: 'canvas-3-empty',
-        name: '画布 3',
+        name: '分镜画布 3',
         activate: false,
       });
 
@@ -249,6 +252,8 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       });
       await page.waitForSelector('.react-flow__node', { timeout: 15_000 });
       await page.waitForSelector('[data-testid="canvas-switcher-btn"][data-canvas-count="4"]', { timeout: 10_000 });
+      assert.equal(await page.$eval('.otv-current-canvas .otv-tab-label', label => label.textContent), 'Canvas 1');
+      assert.equal((await store.getCanvas(project.id, c1.id)).name, '画布 1');
 
       // Select first node on active canvas 1 so we verify selection survives cancel & non-active delete
       await page.click('.react-flow__node');
@@ -300,6 +305,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       assert.equal(dropdownInfo.rows[2].count, '2');
       assert.equal(dropdownInfo.rows[3].ordinal, null);
       assert.equal(dropdownInfo.rows[3].count, '0');
+      assert.ok(dropdownInfo.rows[3].text.includes('分镜画布 3'));
       assert.equal(dropdownInfo.fullText.includes(c2Empty.id), false, 'Must not expose raw canvas ID in dropdown');
       assert.equal(dropdownInfo.fullText.includes(c2WithNodes.id), false, 'Must not expose raw canvas ID in dropdown');
 
@@ -332,7 +338,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
         'delete-canvas-confirm-dialog-cancel',
         'Safe Cancel button must receive initial focus',
       );
-      assert.ok(dialogState.text.includes('画布 2'));
+      assert.ok(dialogState.text.includes('Canvas 2'));
       assert.ok(dialogState.text.includes('空画布（0 个节点）'));
       assert.ok(dialogState.text.includes('第 2 个标签页'));
       assert.ok(dialogState.text.includes('其余同名画布不受影响'));
@@ -410,7 +416,7 @@ describe('OPEND-7074: Canvas delete confirmation & concurrency hardening', () =>
       );
       // Verify sibling duplicate canvas still intact on disk with both nodes
       const siblingDoc = await store.getCanvas(project.id, c2WithNodes.id);
-      assert.equal(siblingDoc.name, '画布 2');
+      assert.equal(siblingDoc.name, 'Canvas 2');
       assert.equal(siblingDoc.nodes.length, 2);
 
       // 7. Storyboard view preservation: delete non-active c3Empty in Storyboard -> stays in Storyboard on c1
