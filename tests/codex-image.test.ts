@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, watch, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, watch, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -64,6 +64,7 @@ if (args.includes('--version')) {
   } else {
     fs.writeFileSync(path.join(dir, name), Buffer.from('${png}', 'base64'));
   }
+  if (prompt === 'read-only output dir') fs.chmodSync(dir, 0o500);
   if (prompt === 'cancel after image') {
     fs.writeFileSync(path.join(home, 'image-ready'), '1');
     setInterval(() => {}, 1000);
@@ -149,4 +150,16 @@ test('cancelling Codex after it writes a PNG removes that turn’s temporary out
   controller.abort(new Error('cancelled'));
   await stopped;
   assert.deepEqual(await readdir(path.join(home, 'generated_images')), []);
+});
+
+test('a temporary file cleanup failure does not discard a valid Codex PNG', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+  const { home, service } = await fixture(t);
+  const output = path.join(home, 'generated_images');
+  try {
+    const result = await service.generateImage({ ...request, prompt: 'read-only output dir' });
+    assert.deepEqual(result.outputs[0].buffer, Buffer.from(png, 'base64'));
+    assert.equal((await readdir(output)).length, 1);
+  } finally {
+    for (const dir of await readdir(output)) await chmod(path.join(output, dir), 0o700);
+  }
 });

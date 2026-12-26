@@ -132,7 +132,11 @@ export async function generateCodexImage(
       throw new Error('Codex did not return a usable image. Check that built-in image generation is available to this ChatGPT account.');
     }
   } finally {
-    const output = dir ?? await generatedImageDir(home, transcript);
-    await Promise.all([rm(cwd, { recursive: true, force: true }), output && rm(output, { recursive: true, force: true })]);
+    const removeOutput = async () => {
+      const output = dir ?? await generatedImageDir(home, transcript);
+      if (output) await rm(output, { recursive: true, force: true, maxRetries: 2 });
+    };
+    const cleanup = await Promise.allSettled([rm(cwd, { recursive: true, force: true, maxRetries: 2 }), removeOutput()]);
+    if (cleanup.some(result => result.status === 'rejected')) console.warn('Could not remove temporary Codex image files.');
   }
 }
