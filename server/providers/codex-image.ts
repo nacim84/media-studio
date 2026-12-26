@@ -7,9 +7,7 @@ import { runCommand } from '../child-processes.ts';
 import { findExecutable, pathCandidates, toolPath } from '../executables.ts';
 import type { ImageGenerationRequest, MediaAssetBuffer } from './store.ts';
 
-const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
-const threadIdPattern = new RegExp(`^${uuid}$`, 'i');
-const imageNamePattern = new RegExp(`^exec-${uuid}\\.png$`, 'i');
+const threadIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const loginRequired = 'Sign in to Codex with ChatGPT on the OpenTV host (codex login).';
 const forceChatGpt = 'forced_login_method="chatgpt"';
@@ -78,7 +76,7 @@ async function generatedImageDir(home: string, stdout?: Buffer): Promise<string 
 }
 
 async function readGeneratedImage(dir: string): Promise<MediaAssetBuffer> {
-  const files = (await readdir(dir, { withFileTypes: true })).filter(file => imageNamePattern.test(file.name));
+  const files = (await readdir(dir, { withFileTypes: true })).filter(file => path.extname(file.name).toLowerCase() === '.png');
   if (files.length !== 1 || !files[0].isFile()) throw new Error('Expected exactly one generated PNG.');
   const image = path.join(dir, files[0].name);
   const info = await lstat(image);

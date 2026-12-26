@@ -58,7 +58,7 @@ if (args.includes('--version')) {
   console.log(JSON.stringify({ type: 'thread.started', thread_id: id }));
   const prompt = JSON.parse(input).prompt;
   fs.mkdirSync(dir, { recursive: true });
-  const name = 'exec-' + randomUUID() + '.png';
+  const name = prompt === 'Alpine sunrise' ? 'call_direct1.png' : 'exec-' + randomUUID() + '.png';
   if (prompt === 'symlink') {
     fs.symlinkSync(path.join(home, 'auth-mode'), path.join(dir, name));
   } else {
