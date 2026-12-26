@@ -143,6 +143,7 @@ test('Codex Image refuses a key login, incompatible routes and non-regular outpu
   assert.equal(evaluateCanvasNodeAvailability({
     node, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [], isZh: false,
   }).ready, false);
+  await assert.rejects(() => createWorkflowProviderAdapter(service).validateMediaBindings([node]), /Sign in to Codex with ChatGPT/);
   await assert.rejects(() => service.generateImage({ ...request, beforeDispatch }), /Sign in to Codex with ChatGPT/);
   assert.equal((await readFile(path.join(home, 'submitted'), 'utf8')).trim().split('\n').length, 1);
 });

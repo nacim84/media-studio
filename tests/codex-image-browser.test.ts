@@ -27,13 +27,19 @@ test('select Codex Image in the Image node picker without OpenDesign sign-in', a
   });
   t.after(async () => { await handle.close(); await rm(root, { force: true, recursive: true }); });
   await handle.providers.upsertProvider({ id: 'opendesign-account', enabled: false });
+  const { url } = await handle.listen(0, '127.0.0.1');
+  const defaultResponse = await fetch(`${url}/api/settings`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: url },
+    body: JSON.stringify({ defaultModels: { image: CODEX_IMAGE_MODEL_ID } }),
+  });
+  assert.equal(defaultResponse.status, 400);
+  assert.match((await defaultResponse.json()).error, /Select Codex Image on an Image node/);
   const browser = await launchBrowser(t, { executablePath, args: ['--no-sandbox'] });
   t.after(() => browser.close());
   const { project, canvas } = await handle.store.createProject({ name: 'Codex Image example' });
   const { node } = await handle.store.addNode(project.id, canvas.id, {
     type: 'image', position: { x: 290, y: 180 }, data: { prompt: 'Alpine sunrise', mode: 'text-to-image' },
   });
-  const { url } = await handle.listen(0, '127.0.0.1');
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   await page.setViewport({ width: 1280, height: 800 });

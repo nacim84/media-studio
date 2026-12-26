@@ -151,6 +151,7 @@ import {
   createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
 } from './providers/store.ts';
 import { isModelAvailable } from '../shared/model-capabilities.ts';
+import { CODEX_IMAGE_MODEL_ID } from '../shared/local-agent-models.ts';
 import { currentTextTarget } from './agents/text-target.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
@@ -317,10 +318,8 @@ export async function createServer(
   loadLocalEnvOnce(REPO_ROOT);
 
   const host = options.host ?? '127.0.0.1';
-  const configuredPort =
-    options.port ?? Number(process.env.OPENTV_PORT || process.env.PORT || DEFAULT_OPENTV_PORT);
+  const configuredPort = options.port ?? Number(process.env.OPENTV_PORT || process.env.PORT || DEFAULT_OPENTV_PORT);
   const webDistDir = path.resolve(options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'));
-
   const store = new ProjectStore(options.projectsDir, { hosted: !!options.canAccessProject });
   const env = process.env;
   const desktopApp = env.OPENTV_DESKTOP_APP === '1';
@@ -2717,6 +2716,7 @@ export async function createServer(
         if (typeof raw !== 'string') continue;
         const modelId = raw.trim();
         if (!modelId || modelId === prevDefaults[modality]) continue;
+        if (modelId === CODEX_IMAGE_MODEL_ID) return c.json({ error: 'Select Codex Image on an Image node, not as a settings default.' }, 400);
         changed.push({ modality, modelId });
       }
       if (changed.length > 0) {

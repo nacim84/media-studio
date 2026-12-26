@@ -107,6 +107,7 @@ import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, modalityForNodeType, resolveDefaultAtlasModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
+import type { CodexImageClient } from './codex-image.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import {
   DEFAULT_LOCAL_H3_URL,
@@ -1625,7 +1626,7 @@ export class ProviderService {
     explicitProviderId?: string,
     signal?: AbortSignal,
     options?: ResolveModelContext | boolean,
-  ): Promise<{ model: ModelDescriptor; provider: ProviderConfig }> {
+  ): Promise<{ model: ModelDescriptor; provider: ProviderConfig; codex?: CodexImageClient }> {
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
     const requireProvider = context?.requireProvider;
     let rawId = modelIdOrAlias?.trim() || '';
@@ -1638,7 +1639,9 @@ export class ProviderService {
           context?.hasReferenceImages || context?.consistencyImagePaths?.length) {
         throw new ModelUnavailableError(rawId, 'Codex Image supports text-to-image only. Remove image inputs or choose another model.');
       }
-      return { model: codexImageModel, provider: codexImageProvider };
+      const codex = await (await import('./codex-image.ts')).inspectCodexImage(this.codexImageEnv, signal);
+      if ('error' in codex) throw new MissingProviderCredentialsError(codex.error);
+      return { model: codexImageModel, provider: codexImageProvider, codex };
     }
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, explicitProviderId);
@@ -2794,18 +2797,16 @@ export class ProviderService {
 
   async generateImage(req: ImageGenerationRequest): Promise<MediaGenerationResult> {
     currentGeneration()?.move('prepare');
-    const { model, provider } = await this.resolveModel(req.model, 'image', req.requiredProviderId ?? req.providerId, req.signal, {
+    const { model, provider, codex } = await this.resolveModel(req.model, 'image', req.requiredProviderId ?? req.providerId, req.signal, {
       requireProvider: req.requiredProviderId !== undefined,
       mode: req.mode,
       hasReferenceImages: Boolean(req.referenceImages?.length),
       consistencyImagePaths: req.consistencyImagePaths,
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
-    if (model.id === CODEX_IMAGE_MODEL_ID && this.codexImageEnv) {
-      const { inspectCodexImage, generateCodexImage } = await import('./codex-image.ts');
-      const client = await inspectCodexImage(this.codexImageEnv, req.signal);
-      if ('error' in client) throw new MissingProviderCredentialsError(client.error);
-      const output = await generateCodexImage(req, client);
+    if (codex) {
+      const { generateCodexImage } = await import('./codex-image.ts');
+      const output = await generateCodexImage(req, codex);
       const outputs = await saveOutputIfRequested([output], req.saveToPath);
       return { modelId: model.id, providerId: provider.id, estimatedCostUsd: 0, outputs };
     }
@@ -3460,7 +3461,12 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         };
         const rawModel = data.model?.trim() || '';
         if (rawModel === CODEX_IMAGE_MODEL_ID) {
-          await service.resolveModel(rawModel, modality, data.providerId, signal, context);
+          const key = JSON.stringify([rawModel, modality, data.providerId, context.requireProvider,
+            normalizeImageMode(context.mode, rawModel), context.hasReferenceImages, Boolean(context.consistencyImagePaths?.length)]);
+          if (!checked.has(key)) {
+            await service.resolveModel(rawModel, modality, data.providerId, signal, context);
+            checked.add(key);
+          }
           continue;
         }
         if (type === 'audio' && canonicalizeAudioRequest(context.mode, context.audioTrackKind) === 'text-to-speech') {

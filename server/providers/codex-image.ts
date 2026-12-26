@@ -30,7 +30,7 @@ async function authStoreArg(home: string) {
   return 'cli_auth_credentials_store="file"';
 }
 
-type CodexImageClient = { bin: string; env: NodeJS.ProcessEnv; home: string; authStore: string };
+export type CodexImageClient = { bin: string; env: NodeJS.ProcessEnv; home: string; authStore: string };
 
 export async function inspectCodexImage(base: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<{ error: string } | CodexImageClient> {
   const names = process.platform === 'win32' ? ['codex.exe', 'codex.cmd'] : ['codex'];
