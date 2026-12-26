@@ -109,6 +109,16 @@ test('Codex Image is an explicit node model and saves one local CLI PNG as an Op
   assert.equal(result.job.status, 'completed');
   const output = (await store.getCanvas(project.id, canvas.id)).nodes[0].data.outputAssets?.[0];
   assert.ok(output?.relativePath);
+  const source = { ...node, id: 'reference', data: { ...node.data, outputAssets: [output] } };
+  for (const plannedNodeIds of [undefined, new Set([source.id])]) {
+    const blocked = evaluateCanvasNodeAvailability({
+      canvas: { ...canvas, nodes: [node, source], edges: [{ id: 'edge', source: source.id, target: node.id }] },
+      node, plannedNodeIds, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [],
+      isZh: false, forExecution: true,
+    });
+    assert.equal(blocked.ready, false);
+    if (!blocked.ready) assert.match(blocked.reason, /image|reference/i);
+  }
   const file = await store.resolveAssetAbsolutePath(project.id, output.relativePath);
   assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'));
   assert.deepEqual(await readdir(path.join(home, 'generated_images')), []);

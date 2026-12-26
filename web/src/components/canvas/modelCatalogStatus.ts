@@ -1,9 +1,9 @@
 import { CODEX_IMAGE_PROVIDER_ID } from '../../../../shared/local-agent-models.ts';
 import { isModelAvailable } from '../../../../shared/model-capabilities.ts';
-import { normalizeImageMode } from '../../../../shared/node-validation.ts';
-import type { ModelCatalogWarning, ModelDescriptor, ModelModality } from '../../../../shared/types.ts';
-import { getTranslations, type Locale } from '../../i18n/index.ts';
-import type { NodeModelAvailability } from './nodeModelAvailability.ts';
+import { normalizeImageMode, validateCanvasNodeInputs } from '../../../../shared/node-validation.ts';
+import type { ModelCatalogWarning, ModelModality } from '../../../../shared/types.ts';
+import { getTranslations } from '../../i18n/index.ts';
+import type { EvaluateNodeModelAvailabilityInput, NodeModelAvailability } from './nodeModelAvailability.ts';
 
 export type CatalogLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type CatalogAvailabilityState = 'loading' | 'error' | 'ready';
@@ -26,14 +26,19 @@ export function resolveAccountCatalogState({ modelsLoaded, modelsStatus, modelWa
 }
 
 export function codexImageAvailability(
-  model: ModelDescriptor | undefined, mode: string | undefined, catalogState: CatalogAvailabilityState, locale: Locale = 'en-US',
+  { node, currentModel, canvas, plannedNodeIds, locale = 'en-US' }: EvaluateNodeModelAvailabilityInput,
+  catalogState: CatalogAvailabilityState,
 ): NodeModelAvailability {
   const copy = getTranslations(locale).codexImage;
-  if (normalizeImageMode(mode, model?.id) !== 'text-to-image') {
+  if (normalizeImageMode(node.data.mode, currentModel?.id) !== 'text-to-image') {
     return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: copy.textOnly };
   }
-  if (model?.providerId === CODEX_IMAGE_PROVIDER_ID && isModelAvailable(model)) {
-    return { ready: true, catalogState: 'ready' };
+  if (currentModel?.providerId !== CODEX_IMAGE_PROVIDER_ID || !isModelAvailable(currentModel)) {
+    return { ready: false, catalogState, kind: 'model_disabled', reason: currentModel?.unavailableReason ?? copy.unavailable };
   }
-  return { ready: false, catalogState, kind: 'model_disabled', reason: model?.unavailableReason ?? copy.unavailable };
+  const issue = validateCanvasNodeInputs(canvas, node, { models: [currentModel], plannedUpstreamNodeIds: plannedNodeIds, locale });
+  if (issue?.code === 'image_reference_model_conflict') {
+    return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: issue.message };
+  }
+  return { ready: true, catalogState: 'ready' };
 }

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { selectTextModels } from '@/platform/models';
-import type { CanvasNode } from '@shared/types';
+import type { CanvasDocument, CanvasNode } from '@shared/types';
+import { CODEX_IMAGE_MODEL_ID } from '@shared/local-agent-models';
 import { useAppStore } from '@/store/useAppStore';
 import {
   evaluateCanvasNodeAvailability,
@@ -32,10 +33,11 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
       undefined,
       { native: true, hostDefaults: standalone ? undefined : modelDefaults },
     );
-    return (node: CanvasNode): NodeModelAvailability =>
+    return (node: CanvasNode, canvas?: CanvasDocument): NodeModelAvailability =>
       evaluateCanvasNodeAvailability({
         forExecution,
         node,
+        canvas,
         models,
         textModels: textSelection.textModels,
         selectedTextModelId: textSelection.selectedModelId,
@@ -79,5 +81,6 @@ export function useMissingAccountModel() {
 
 export function useNodeRunAvailability(node: CanvasNode): NodeModelAvailability {
   const evaluate = useNodeAvailabilityEvaluator(true);
-  return useMemo(() => evaluate(node), [evaluate, node]);
+  const canvas = useAppStore(s => node.data.model === CODEX_IMAGE_MODEL_ID ? s.getActiveCanvas() : undefined);
+  return useMemo(() => evaluate(node, canvas), [evaluate, node, canvas]);
 }

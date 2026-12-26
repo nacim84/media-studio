@@ -76,6 +76,8 @@ export type NodeModelAvailability =
     };
 
 export interface EvaluateNodeModelAvailabilityInput {
+  canvas?: CanvasDocument;
+  plannedNodeIds?: ReadonlySet<string>;
   node: CanvasNode;
   nodeModality: ModelModality;
   modelId?: string;
@@ -557,7 +559,7 @@ export function evaluateNodeModelAvailability(
   }
 
   if (node.type === 'image' && modelId === CODEX_IMAGE_MODEL_ID) {
-    return codexImageAvailability(currentModel, node.data.mode, catalogState, input.locale);
+    return codexImageAvailability(input, catalogState);
   }
   const channel = providers.find((item) => item.id === node.data.providerId);
   if (node.type === 'image' && currentModel?.providerKind === 'openai-compatible' && isModelAvailable(currentModel)) {
