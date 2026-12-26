@@ -4,6 +4,7 @@ import { en } from './en.ts';
 // French-first navigation and settings; other views fall back to English until translated.
 export const fr = {
   ...en,
+  codexImage: { unavailable: 'Codex Image est indisponible sur ce serveur OpenTV.', textOnly: 'Codex Image génère uniquement à partir de texte.' },
   app: {
     ...en.app,
     tagline: 'Studio de création vidéo et de séries courtes par IA, local et piloté par agents',

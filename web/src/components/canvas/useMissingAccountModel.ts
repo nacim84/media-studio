@@ -19,7 +19,7 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
   const modelWarnings = useAppStore(s => s.modelWarnings);
   const defaultTextModel = useAppStore(s => s.userSettings.defaultModels?.text);
   const modelDefaults = useAppStore(s => s.modelDefaults);
-  const isZh = useAppStore(s => s.locale === 'zh-CN');
+  const locale = useAppStore(s => s.locale);
 
   return useMemo(() => {
     const discoveredAgents = allLocalAgents.length > 0 ? allLocalAgents : localAgents;
@@ -46,7 +46,8 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
         modelsLoaded,
         modelsStatus,
         modelWarnings,
-        isZh,
+        locale,
+        isZh: locale === 'zh-CN',
       });
   }, [
     forExecution,
@@ -61,7 +62,7 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
     modelWarnings,
     defaultTextModel,
     modelDefaults,
-    isZh,
+    locale,
   ]);
 }
 

@@ -1,4 +1,5 @@
 import { compatibleMediaFallback } from './compatible-provider.ts';
+import { CODEX_IMAGE_MODEL_ID } from './local-agent-models.ts';
 import {
   canonicalizeVideoMode,
   isModelAvailable,
@@ -65,7 +66,7 @@ export function isLocalModelId(modelId: string): boolean {
 
 function isNonAccountModelId(modelId: string): boolean {
   const trimmed = modelId.trim();
-  return isLocalModelId(trimmed) || /^(?:fal:|wavespeed:)/i.test(trimmed);
+  return trimmed === CODEX_IMAGE_MODEL_ID || isLocalModelId(trimmed) || /^(?:fal:|wavespeed:)/i.test(trimmed);
 }
 
 // Plain text and manually authored shots don't need inference. Leave other providers' pins alone.

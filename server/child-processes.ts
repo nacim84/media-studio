@@ -114,6 +114,7 @@ export const spawnManaged = ((file: string, args: string[] | SpawnOptions = [], 
 }) as typeof spawn;
 
 interface CommandOptions {
+  input?: string;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
@@ -128,9 +129,9 @@ type Output<T> = { stdout: T; stderr: T };
 export function runCommand(file: string, args: string[], options: CommandOptions & { encoding: 'buffer' }): Promise<Output<Buffer>>;
 export function runCommand(file: string, args: string[], options?: CommandOptions): Promise<Output<string>>;
 export async function runCommand(file: string, args: string[], options: CommandOptions = {}): Promise<Output<string> | Output<Buffer>> {
-  const { signal, timeout, maxBuffer = 1024 ** 2, cwd, env } = options;
+  const { signal, timeout, maxBuffer = 1024 ** 2, cwd, env, input } = options;
   signal?.throwIfAborted();
-  const child = spawnManaged(file, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawnManaged(file, args, { cwd, env, windowsHide: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
   let failure: Error | undefined;
@@ -148,11 +149,15 @@ export async function runCommand(file: string, args: string[], options: CommandO
       else chunks.push(chunk);
     };
   }
-  child.stdout.on('data', collect(stdout));
-  child.stderr.on('data', collect(stderr));
+  child.stdout?.on('data', collect(stdout));
+  child.stderr?.on('data', collect(stderr));
+  if (input !== undefined && child.stdin) {
+    child.stdin.once('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') stop(error); });
+    child.stdin.end(input);
+  }
   const abort = () => stop(signal!.reason);
   signal?.addEventListener('abort', abort, { once: true });
-  const timer = timeout ? setTimeout(() => stop(new Error('Command timed out')), timeout) : undefined;
+  const timer = timeout ? setTimeout(() => stop(Object.assign(new Error('Command timed out'), { code: 'ETIMEDOUT' })), timeout) : undefined;
   try {
     // Wait for pipe closure before cleaning up files that may still be locked.
     const code = await new Promise<number | null>((resolve, reject) => {
