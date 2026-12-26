@@ -9,6 +9,7 @@ import { ProjectStore } from '../server/projects/store.ts';
 import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { evaluateCanvasNodeAvailability } from '../web/src/components/canvas/nodeModelAvailability.ts';
+import { defaultModelChoices, modelDefaults } from '../web/src/platform/models.ts';
 import { needsProviderSetupForNode } from '../web/src/utils/providerReadiness.ts';
 import type { CanvasNode } from '../shared/types.ts';
 
@@ -38,9 +39,14 @@ assert.equal(process.env.OPENTV_MCP_URL, undefined);
 assert.equal(process.env.HTTPS_PROXY, 'http://127.0.0.1:9');
 if (args.includes('--version')) {
   console.log('codex-cli 0.179.0');
-} else if (args.includes('login')) {
-  console.error('Logged in using ' + fs.readFileSync(path.join(home, 'auth-mode'), 'utf8'));
 } else {
+  const expectedStore = fs.existsSync(path.join(home, 'config.toml')) ? 'keyring' : 'file';
+  assert.ok(args.includes('cli_auth_credentials_store="' + expectedStore + '"'));
+  assert.ok(!args.some(arg => arg.includes('custom-provider')));
+  if (args.includes('login')) {
+    console.error('Logged in using ' + fs.readFileSync(path.join(home, 'auth-mode'), 'utf8'));
+    return;
+  }
   assert.ok(args.includes('forced_login_method="chatgpt"'));
   for (const arg of ['--ignore-user-config', '--ephemeral', '--json', 'read-only', 'shell_tool', 'mcp_servers={}', 'web_search="disabled"']) assert.ok(args.includes(arg), arg);
   const input = fs.readFileSync(0, 'utf8');
@@ -78,12 +84,15 @@ if (args.includes('--version')) {
 
 test('Codex Image is an explicit node model and saves one local CLI PNG as an OpenTV output', { skip: process.platform === 'win32' }, async t => {
   const { root, home, config, service } = await fixture(t);
+  await writeFile(path.join(home, 'config.toml'), 'cli_auth_credentials_store = "keyring"\nmodel_provider = "custom-provider"\n');
   const models = await service.listModels({ providerId: CODEX_IMAGE_PROVIDER_ID, modality: 'image' });
   assert.equal(models[0]?.id, CODEX_IMAGE_MODEL_ID);
   assert.equal(models[0]?.available, true);
   assert.deepEqual(await service.listModels({ providerId: CODEX_IMAGE_PROVIDER_ID, modality: 'video' }), []);
   assert.deepEqual(await new ProviderService(config).listModels({ providerId: CODEX_IMAGE_PROVIDER_ID }), []);
   assert.equal(selectMediaModel(models, [], false, 'image', undefined, 'text-to-image'), undefined);
+  assert.deepEqual(defaultModelChoices(models).image, []);
+  assert.deepEqual(modelDefaults(models, { image: CODEX_IMAGE_MODEL_ID }), {});
   assert.equal(needsProviderSetupForNode(node, null, [], true, models), false);
   assert.equal(evaluateCanvasNodeAvailability({
     node, models, providers: [], accountStatus: null, modelsLoaded: true, modelWarnings: [], isZh: false,
