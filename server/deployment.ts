@@ -16,7 +16,7 @@ export function serverEntryOptions(
   return {
     initialProxy,
     writeRuntimeState: !embedded,
-    enableCodexImage: !embedded,
+    enableCodexMedia: !embedded,
     ...(singleUserHosted ? {
       host: env.OPENTV_HOST || '0.0.0.0',
       canAccessProject: () => true,

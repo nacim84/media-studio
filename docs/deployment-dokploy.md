@@ -129,6 +129,12 @@ L’image Docker fournit Codex CLI et FFmpeg (utilisé pour vérifier le PNG). A
 
 **Codex Image** accepte uniquement le texte ; les images de référence, l’upscale et la génération de vidéo ne sont pas pris en charge. Les dimensions sont des indications à Codex, pas une garantie. L’éditeur d’OpenTV peut ensuite assembler les images en MP4 sans fournisseur vidéo.
 
+### Monter une vidéo avec Codex / Astra dans OpenTV
+
+Dans un nœud **Vidéo**, choisir le mode **First Frame** et connecter une image PNG, JPEG ou WebP, ou choisir **Video Edit** et connecter un clip MP4, MOV ou WebM. Sélectionner **Codex / Astra Local Video** dans le sélecteur. Saisir par exemple « Zoom avant lent sur l’image, fondu au noir à la fin », choisir 5 secondes et 16:9, puis lancer le nœud. Le MP4 H.264 muet est enregistré dans les médias du projet. Les sorties sont limitées à 720p, à 1–10 secondes et aux formats 16:9, 9:16 et 1:1. Pour un clip, la durée de sortie ne peut pas dépasser la durée source.
+
+Le modèle `codex:video` utilise le même Codex CLI 0.179.0+ connecté à ChatGPT sur le serveur, et nécessite FFmpeg et ffprobe. Seuls le prompt et les paramètres du montage sont envoyés à GPT‑6.3 Astra ; les fichiers et leurs chemins ne le sont pas. OpenTV rend localement un plan limité au cadrage, zoom sur image, coupe et fondus. Il ne génère ni nouvelle scène, ni animation du sujet, ni audio. Aucun repli vers AtlasCloud ou un autre fournisseur vidéo : si Astra n’est pas accessible au compte ou rejette le montage demandé, le nœud échoue sans le remplacer par un autre modèle.
+
 ### Images Codex et montage MP4 depuis le terminal
 
 Installer [`opentv-codex-media`](../integrations/codex/opentv-codex-media/SKILL.md) dans `$CODEX_HOME/skills/opentv-codex-media/SKILL.md`, dans le conteneur et sous l'utilisateur `opentv`. Ce dossier est conservé dans `opentv-runtime`.

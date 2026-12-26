@@ -1,6 +1,6 @@
-import { CODEX_IMAGE_PROVIDER_ID } from '../../../../shared/local-agent-models.ts';
+import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODES, CODEX_VIDEO_PROVIDER_ID } from '../../../../shared/local-agent-models.ts';
 import { isModelAvailable } from '../../../../shared/model-capabilities.ts';
-import { normalizeImageMode, validateCanvasNodeInputs } from '../../../../shared/node-validation.ts';
+import { normalizeImageMode, resolveCanvasVideoMode, validateCanvasNodeInputs } from '../../../../shared/node-validation.ts';
 import type { ModelCatalogWarning, ModelModality } from '../../../../shared/types.ts';
 import { getTranslations } from '../../i18n/index.ts';
 import type { EvaluateNodeModelAvailabilityInput, NodeModelAvailability } from './nodeModelAvailability.ts';
@@ -25,7 +25,7 @@ export function resolveAccountCatalogState({ modelsLoaded, modelsStatus, modelWa
   return hasFailureWarning ? 'error' : 'ready';
 }
 
-export function codexImageAvailability(
+function codexImageAvailability(
   { node, currentModel, canvas, plannedNodeIds, locale = 'en-US' }: EvaluateNodeModelAvailabilityInput,
   catalogState: CatalogAvailabilityState,
 ): NodeModelAvailability {
@@ -41,4 +41,26 @@ export function codexImageAvailability(
     return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: issue.message };
   }
   return { ready: true, catalogState: 'ready' };
+}
+
+function codexVideoAvailability(
+  { node, currentModel, canvas, locale = 'en-US' }: EvaluateNodeModelAvailabilityInput,
+  catalogState: CatalogAvailabilityState,
+): NodeModelAvailability {
+  const copy = getTranslations(locale).codexVideo;
+  if (!CODEX_VIDEO_MODES.some(mode => mode === resolveCanvasVideoMode(canvas, node))) {
+    return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: copy.inputMode };
+  }
+  if (currentModel?.providerId !== CODEX_VIDEO_PROVIDER_ID || !isModelAvailable(currentModel)) {
+    return { ready: false, catalogState, kind: 'model_disabled', reason: currentModel?.unavailableReason ?? copy.unavailable };
+  }
+  if (node.data.generateAudio) {
+    return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: copy.silent };
+  }
+  return { ready: true, catalogState: 'ready' };
+}
+
+export function codexMediaAvailability(input: EvaluateNodeModelAvailabilityInput, catalogState: CatalogAvailabilityState) {
+  return input.modelId === CODEX_IMAGE_MODEL_ID ? codexImageAvailability(input, catalogState)
+    : codexVideoAvailability(input, catalogState);
 }

@@ -5,6 +5,7 @@ import { en } from './en.ts';
 export const fr = {
   ...en,
   codexImage: { unavailable: 'Codex Image est indisponible sur ce serveur OpenTV.', textOnly: 'Codex Image génère uniquement à partir de texte.' },
+  codexVideo: { unavailable: 'Codex Vidéo est indisponible sur ce serveur OpenTV.', inputMode: 'Pour Codex Vidéo, choisissez le mode Première image ou Montage vidéo.', silent: 'Codex Vidéo exporte des clips muets. Désactivez la génération audio.' },
   app: {
     ...en.app,
     tagline: 'Studio de création vidéo et de séries courtes par IA, local et piloté par agents',

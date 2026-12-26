@@ -1,6 +1,7 @@
 import { BRAND } from './brand.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
+import { CODEX_VIDEO_MODEL_ID } from './local-agent-models.ts';
 import { getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel, modelMatchesMediaMode } from './model-capabilities.ts';
 import { isSeedanceModel } from './compatible-provider.ts';
 import { atlasUpscalerForNode, findCuratedModel, resolveModelAlias, validUpscaleSpec } from './model-presets.ts';
@@ -56,6 +57,7 @@ export type NodeValidationReasonCode =
   | 'image_i2i_missing_source'
   | 'image_upscale_missing_source'
   | 'upscale_invalid_spec'
+  | 'video_codex_edit_input'
   | 'video_t2v_missing_prompt'
   | 'video_i2v_missing_first_frame'
   | 'video_frame_reference_conflict'
@@ -113,6 +115,7 @@ export interface ResolvedNodeValidationInput {
   directAudioCount: number;
 }
 
+const codexVideoInput = 'Codex Video needs an editing prompt and one image or clip, without extra sources or audio.';
 const VALIDATION_MESSAGES: Record<
   NodeValidationReasonCode,
   { zh: string; en: string }
@@ -149,6 +152,7 @@ const VALIDATION_MESSAGES: Record<
     zh: '高清放大不支持当前规格，请重新选择放大倍率或输出分辨率。',
     en: 'Unsupported upscale setting. Select a supported scale or output resolution.',
   },
+  video_codex_edit_input: { zh: codexVideoInput, en: codexVideoInput },
   video_t2v_missing_prompt: {
     zh: '文生视频模式缺少有效提示词，请输入画面描述或连接上游文本节点。',
     en: 'Text-to-video requires a prompt or an upstream text node.',
@@ -812,12 +816,11 @@ export function validateResolvedNodeInputs(
         node.data.model,
         input.directImageCount > 0,
       );
-      if (videoMode === 'text-to-video') {
-        if (!trimmedPrompt) {
-          return makeIssue('video_t2v_missing_prompt', videoMode);
-        }
-        return null;
+      if (node.data.model?.trim() === CODEX_VIDEO_MODEL_ID && (!trimmedPrompt || node.data.generateAudio ||
+          input.directImageCount + input.directVideoCount > 1 || input.hasExtraReference || input.directAudioCount > 0)) {
+        return makeIssue('video_codex_edit_input', videoMode);
       }
+      if (videoMode === 'text-to-video') return trimmedPrompt ? null : makeIssue('video_t2v_missing_prompt', videoMode);
       if (
         (videoMode === 'image-to-video' || videoMode === 'first-last-frame') &&
         input.hasDirectFirstFrame && input.hasExtraReference
@@ -825,12 +828,7 @@ export function validateResolvedNodeInputs(
         const message = videoFrameReferenceError(node.data.model, undefined, locale);
         if (message) return { ...makeIssue('video_frame_reference_conflict', videoMode), message };
       }
-      if (videoMode === 'image-to-video') {
-        if (!input.hasDirectFirstFrame) {
-          return makeIssue('video_i2v_missing_first_frame', videoMode);
-        }
-        return null;
-      }
+      if (videoMode === 'image-to-video') return input.hasDirectFirstFrame ? null : makeIssue('video_i2v_missing_first_frame', videoMode);
       if (videoMode === 'first-last-frame') {
         if (!input.hasDirectFirstFrame && !input.hasDirectLastFrame) {
           return makeIssue('video_flf_missing_frames', videoMode);
@@ -861,12 +859,7 @@ export function validateResolvedNodeInputs(
         }
         return null;
       }
-      if (videoMode === 'video-to-video') {
-        if (input.directVideoCount < 1) {
-          return makeIssue('video_v2v_missing_video', videoMode);
-        }
-        return null;
-      }
+      if (videoMode === 'video-to-video') return input.directVideoCount ? null : makeIssue('video_v2v_missing_video', videoMode);
       if (videoMode === 'lipsync') {
         if (input.directVideoCount > 1 || input.directAudioCount > 1) {
           return makeIssue('video_lipsync_input_conflict', videoMode);
