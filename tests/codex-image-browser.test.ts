@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../server/index.ts';
-import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID } from '../shared/local-agent-models.ts';
-import type { ModelDescriptor } from '../shared/types.ts';
+import { toAssetRef } from '../server/projects/asset-paths.ts';
+import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID, CODEX_VIDEO_MODES } from '../shared/local-agent-models.ts';
+import type { CanvasNodeData, ModelDescriptor } from '../shared/types.ts';
 import { browserTestConfig, launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
 
 const codexImage: ModelDescriptor = {
@@ -16,11 +17,19 @@ const codexImage: ModelDescriptor = {
   description: 'Text to Image via Codex CLI, using your ChatGPT plan.',
 };
 
-test('select Codex Image in the Image node picker without OpenDesign sign-in', async t => {
+const codexVideo: ModelDescriptor = {
+  id: CODEX_VIDEO_MODEL_ID, name: 'Codex / Astra Local Video', displayName: 'Codex / Astra Local Video', priceLabel: 'ChatGPT',
+  providerId: CODEX_VIDEO_PROVIDER_ID, providerKind: 'local-agent', modality: 'video', available: true,
+  categories: [...CODEX_VIDEO_MODES], supportedModes: [...CODEX_VIDEO_MODES], costTier: 'standard',
+  supportsAudioOutput: false, description: 'Local edit of one image or clip with Astra and FFmpeg.',
+  capabilities: { resolutions: ['720p'], defaultResolution: '720p', durations: [1, 2, 3, 4, 5], defaultDuration: 5 },
+};
+
+for (const [type, model] of [['image', codexImage], ['video', codexVideo]] as const) test(`select ${model.name} on a ${type} node without OpenDesign sign-in`, async t => {
   const executablePath = resolveChromeBinary();
   const webDistDir = path.resolve('web/dist');
   if (!executablePath || !existsSync(path.join(webDistDir, 'index.html'))) return t.skip('Requires a built web/dist and Chrome');
-  const root = await mkdtemp(path.join(tmpdir(), 'opentv-codex-image-browser-'));
+  const root = await mkdtemp(path.join(tmpdir(), `opentv-codex-${type}-browser-`));
   const handle = await createServer({
     projectsDir: path.join(root, 'projects'), configPath: path.join(root, 'config.json'),
     templatesPath: path.join(root, 'templates.json'), webDistDir, enableWatcher: false,
@@ -30,16 +39,22 @@ test('select Codex Image in the Image node picker without OpenDesign sign-in', a
   const { url } = await handle.listen(0, '127.0.0.1');
   const defaultResponse = await fetch(`${url}/api/settings`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: url },
-    body: JSON.stringify({ defaultModels: { image: CODEX_IMAGE_MODEL_ID } }),
+    body: JSON.stringify({ defaultModels: { [type]: model.id } }),
   });
   assert.equal(defaultResponse.status, 400);
-  assert.match((await defaultResponse.json()).error, /Select Codex Image on an Image node/);
+  assert.match((await defaultResponse.json()).error, /not as a settings default/);
   const browser = await launchBrowser(t, { executablePath, args: ['--no-sandbox'] });
   t.after(() => browser.close());
-  const { project, canvas } = await handle.store.createProject({ name: 'Codex Image example' });
-  const { node } = await handle.store.addNode(project.id, canvas.id, {
-    type: 'image', position: { x: 290, y: 180 }, data: { prompt: 'Alpine sunrise', mode: 'text-to-image' },
-  });
+  const { project, canvas } = await handle.store.createProject({ name: `${model.name} example` });
+  const data: Partial<CanvasNodeData> = { prompt: 'Alpine sunrise', mode: 'text-to-image' };
+  if (type === 'video') {
+    const source = await handle.store.saveAssetBuffer(project.id, {
+      filename: 'source.png', kind: 'image', role: 'first_frame',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64'),
+    });
+    Object.assign(data, { prompt: 'Slow zoom in', mode: 'image-to-video', inputAssets: [toAssetRef(source)] });
+  }
+  const { node } = await handle.store.addNode(project.id, canvas.id, { type, position: { x: 290, y: 180 }, data });
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   await page.setViewport({ width: 1280, height: 800 });
@@ -49,13 +64,13 @@ test('select Codex Image in the Image node picker without OpenDesign sign-in', a
     const requestUrl = new URL(req.url());
     if (requestUrl.origin !== url) { void req.abort(); return; }
     if (requestUrl.pathname === '/api/models') {
-      void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: available ? [codexImage] : [] }) });
+      void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: available ? [model] : [] }) });
       return;
     }
     void req.continue();
   });
   const picker = '[data-testid="dock-models-btn"]';
-  const codex = `[data-testid="dock-local-agent-${CODEX_IMAGE_MODEL_ID}"]`;
+  const codex = `[data-testid="dock-local-agent-${model.id}"]`;
   async function openPicker() {
     await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`, { waitUntil: 'domcontentloaded' });
     const nodeSelector = `[data-id="${node.id}"]`;
@@ -67,11 +82,11 @@ test('select Codex Image in the Image node picker without OpenDesign sign-in', a
   await openPicker();
   assert.equal(await page.$(codex), null);
   const captures = browserTestConfig.screenshots;
-  if (captures) await page.screenshot({ path: path.join(captures, 'codex-image-before.png') });
+  if (captures) await page.screenshot({ path: path.join(captures, `codex-${type}-before.png`) });
   available = true;
   await openPicker();
   await page.waitForSelector(codex, { visible: true });
-  if (captures) await page.screenshot({ path: path.join(captures, 'codex-image-after.png') });
+  if (captures) await page.screenshot({ path: path.join(captures, `codex-${type}-after.png`) });
   const save = page.waitForResponse(response => response.ok() && response.request().method() === 'PUT' &&
     new URL(response.url()).pathname === `/api/projects/${project.id}/canvases/${canvas.id}`);
   await page.click(codex);
@@ -81,6 +96,7 @@ test('select Codex Image in the Image node picker without OpenDesign sign-in', a
     return button && !button.disabled;
   });
   const { nodes: [saved] } = await handle.store.getCanvas(project.id, canvas.id);
-  assert.equal(saved.data.model, CODEX_IMAGE_MODEL_ID);
-  assert.equal(saved.data.providerId, CODEX_IMAGE_PROVIDER_ID);
+  assert.equal(saved.data.model, model.id);
+  assert.equal(saved.data.providerId, model.providerId);
+  if (type === 'video') assert.equal(saved.data.resolution, '720p');
 });

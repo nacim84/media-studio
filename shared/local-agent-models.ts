@@ -4,6 +4,17 @@ export const LOCAL_CODING_AGENT_PROVIDER_ID = 'local-agent';
 export const LOCAL_CODING_AGENT_MODEL_PREFIX = 'local-agent/';
 export const CODEX_IMAGE_MODEL_ID = 'codex:image';
 export const CODEX_IMAGE_PROVIDER_ID = 'codex-image';
+export const CODEX_VIDEO_MODEL_ID = 'codex:video';
+export const CODEX_VIDEO_PROVIDER_ID = 'codex-video';
+export const CODEX_VIDEO_MODES = ['image-to-video', 'video-to-video'] as const;
+export const CODEX_VIDEO_DIMENSIONS: Readonly<Record<string, readonly [number, number]>> = {
+  '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [720, 720],
+};
+export const CODEX_VIDEO_DURATIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+export function isCodexMediaModel(id: string) {
+  return id === CODEX_IMAGE_MODEL_ID || id === CODEX_VIDEO_MODEL_ID;
+}
 
 /**
  * Local agents whose CLI adapters cannot enforce read-only / plan execution

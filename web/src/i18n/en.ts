@@ -11,6 +11,7 @@ import { BRAND } from '../../../shared/brand.ts';
 export const en = {
   review: { captions: 'Subtitles', version: 'Version', download: 'Download' },
   codexImage: { unavailable: 'Codex Image is unavailable on this OpenTV host.', textOnly: 'Codex Image only supports Text to Image.' },
+  codexVideo: { unavailable: 'Codex Video is unavailable on this OpenTV host.', inputMode: 'Choose First Frame or Video Edit for Codex Video.', silent: 'Codex Video exports silent clips. Turn off audio generation.' },
   exportTask: enExportTask, editorSave: enEditorSave, stageActors: enStageActors,
   editorCaptions: { applyAll: 'Apply to all subtitles', burnHint: 'Burn subtitles into MP4 and save a separate .srt' },
   agentStatus: {

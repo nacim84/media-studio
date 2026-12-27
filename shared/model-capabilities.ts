@@ -1,5 +1,5 @@
 import { KEY_REQUIRED_PRESETS } from './compatible-provider.ts';
-import { CODEX_IMAGE_MODEL_ID } from './local-agent-models.ts';
+import { isCodexMediaModel } from './local-agent-models.ts';
 import { DEFAULT_MODEL_BY_MODALITY } from './model-defaults.ts';
 import { atlasUpscaler } from './atlas-upscaler.ts';
 import { canUseBuiltInVoice, speechSelection, type SpeechData } from './speech-selection.ts';
@@ -1077,7 +1077,7 @@ export function selectMediaModel(
   const atlasHasKey = providers.some(
     (p) => p.kind === 'atlascloud' && p.enabled && Boolean(p.hasApiKey || p.apiKey?.trim()),
   );
-  const allModalityModels = models.filter(m => m.modality === modality && m.id !== CODEX_IMAGE_MODEL_ID);
+  const allModalityModels = models.filter(m => m.modality === modality && !isCodexMediaModel(m.id));
   const availablePool = allModalityModels.filter(isModelAvailable);
   const normalizedMode = (mode ?? '').trim().toLowerCase();
   const isGenericMode = GENERIC_DEFAULT_MODES.has(normalizedMode);

@@ -52,7 +52,7 @@ import {
   reconcileNodeParamsForModel,
   speechVoiceState,
 } from '../../shared/model-capabilities.ts';
-import { imageReferenceModelError, NodeValidationError, normalizeImageMode, normalizeVideoMode } from '../../shared/node-validation.ts';
+import { imageReferenceModelError, NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
 import { buildProviderConnectionFailure, classifyProviderConnectionError } from '../../shared/provider-errors.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import type {
@@ -99,15 +99,18 @@ import {
   listCompatibleModels,
   testCompatibleConnection,
 } from './compatible.ts';
-import { MissingProviderCredentialsError } from './errors.ts';
+import { MissingProviderCredentialsError, ModelUnavailableError } from './errors.ts';
 import type { FrameReviewRequest } from '../remake/keyframe-review.ts';
 import { READER } from '../remake/episode-video.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, modalityForNodeType, resolveDefaultAtlasModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
-import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
-import type { CodexImageClient } from './codex-image.ts';
+import {
+  CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID,
+  isCodexMediaModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId,
+} from '../../shared/local-agent-models.ts';
+import type { CodexMediaClient } from './codex-media.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import {
   DEFAULT_LOCAL_H3_URL,
@@ -309,7 +312,7 @@ export interface MediaGenerationResult {
   outputs: MediaAssetBuffer[];
 }
 
-export { MissingProviderCredentialsError };
+export { MissingProviderCredentialsError, ModelUnavailableError };
 
 export class MissingArkCredentialsError extends MissingProviderCredentialsError {
   constructor(message = 'Volcengine Ark API key is missing. 请在模型供应商设置中启用火山方舟并配置 API Key。') {
@@ -383,16 +386,6 @@ export class NoAccountModelError extends Error {
     this.providerId = missingProvider?.id;
     this.providerName = missingProvider?.name;
     this.providerDisabled = missingProvider?.disabled;
-  }
-}
-
-export class ModelUnavailableError extends Error {
-  readonly modelId: string;
-
-  constructor(modelId: string, message: string) {
-    super(message);
-    this.name = 'ModelUnavailableError';
-    this.modelId = modelId;
   }
 }
 
@@ -718,15 +711,6 @@ function sanitizeWorkspaceByUserMap(raw: unknown): Record<string, string> {
 
 type ModelCatalog = { models: ModelDescriptor[]; warnings: ModelCatalogWarning[] };
 
-const codexImageProvider = { id: CODEX_IMAGE_PROVIDER_ID, name: 'Codex', kind: 'local-agent', enabled: true } satisfies ProviderConfig;
-const codexImageModel = {
-  id: CODEX_IMAGE_MODEL_ID, name: 'Codex Image', displayName: 'Codex Image',
-  providerId: codexImageProvider.id, providerKind: codexImageProvider.kind, modality: 'image',
-  categories: ['local-agent', 'text-to-image'], supportedModes: ['text-to-image'], supportsReferenceImages: false,
-  description: 'Text to Image via Codex CLI, using your ChatGPT plan.',
-  priceLabel: 'ChatGPT', costTier: 'standard', estimatedSeconds: 90,
-} satisfies ModelDescriptor;
-
 export class ProviderService {
   readonly configPath: string;
   private readonly arkTasks = new Map<string, Promise<string>>();
@@ -739,11 +723,11 @@ export class ProviderService {
   private lastOpenDesignCacheEpoch = getOpenDesignCacheEpoch();
 
   private readonly secrets?: SecretBox;
-  private readonly codexImageEnv?: NodeJS.ProcessEnv;
+  private readonly codexMediaEnv?: NodeJS.ProcessEnv;
 
-  constructor(configPath?: string, secrets = desktopSecrets, codexImageEnv?: NodeJS.ProcessEnv) {
+  constructor(configPath?: string, secrets = desktopSecrets, codexMediaEnv?: NodeJS.ProcessEnv) {
     this.secrets = secrets;
-    this.codexImageEnv = codexImageEnv;
+    this.codexMediaEnv = codexMediaEnv;
     loadLocalEnvOnce();
     this.configPath = configPath || getOpenTvConfigPath();
   }
@@ -1492,18 +1476,11 @@ export class ProviderService {
     enabledProviders: ProviderConfig[],
     opts: CatalogQuery,
     onCatalogFailure?: (retryAt?: () => number) => void,
-    includeCodexImage = false,
+    includeCodexMedia = false,
   ): Promise<ModelCatalog> {
     const warnings: ModelCatalogWarning[] = [];
-    const codex = async (): Promise<ModelDescriptor[]> => {
-      if (!includeCodexImage || !this.codexImageEnv || (opts.modality && opts.modality !== 'image') ||
-          (opts.providerId && opts.providerId !== CODEX_IMAGE_PROVIDER_ID)) return [];
-      const { inspectCodexImage } = await import('./codex-image.ts');
-      const client = await inspectCodexImage(this.codexImageEnv, opts.signal);
-      return [{ ...codexImageModel, ...('error' in client
-        ? { available: false, disabledReason: client.error, unavailableReason: client.error }
-        : { available: true }) }];
-    };
+    const codex = async () => includeCodexMedia && this.codexMediaEnv && (!opts.modality || opts.modality === 'image' || opts.modality === 'video')
+      ? (await import('./codex-media.ts')).listCodexMedia(this.codexMediaEnv, opts) : [];
     const lists = await Promise.all([
       ...enabledProviders.map(async (p): Promise<ModelDescriptor[]> => {
         const reportFailure = (_error?: unknown, retryAt?: () => number) => {
@@ -1626,22 +1603,15 @@ export class ProviderService {
     explicitProviderId?: string,
     signal?: AbortSignal,
     options?: ResolveModelContext | boolean,
-  ): Promise<{ model: ModelDescriptor; provider: ProviderConfig; codex?: CodexImageClient }> {
+  ): Promise<{ model: ModelDescriptor; provider: ProviderConfig; codex?: CodexMediaClient }> {
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
     const requireProvider = context?.requireProvider;
     let rawId = modelIdOrAlias?.trim() || '';
-    if (rawId === CODEX_IMAGE_MODEL_ID) {
-      if (!this.codexImageEnv || fallbackModality !== 'image' ||
-          ((explicitProviderId || requireProvider) && explicitProviderId !== CODEX_IMAGE_PROVIDER_ID)) {
-        throw new ModelUnavailableError(rawId, 'Codex Image is unavailable for this request. No fallback is authorized.');
-      }
-      if (normalizeImageMode(context?.mode, rawId) !== 'text-to-image' ||
-          context?.hasReferenceImages || context?.consistencyImagePaths?.length) {
-        throw new ModelUnavailableError(rawId, 'Codex Image supports text-to-image only. Remove image inputs or choose another model.');
-      }
-      const codex = await (await import('./codex-image.ts')).inspectCodexImage(this.codexImageEnv, signal);
-      if ('error' in codex) throw new MissingProviderCredentialsError(codex.error);
-      return { model: codexImageModel, provider: codexImageProvider, codex };
+    if (isCodexMediaModel(rawId)) {
+      return (await import('./codex-media.ts')).resolveCodexMedia(rawId, fallbackModality, explicitProviderId, context, this.codexMediaEnv, signal);
+    }
+    if (explicitProviderId === CODEX_VIDEO_PROVIDER_ID) {
+      throw new ModelUnavailableError(rawId, 'Select Codex Video explicitly. No fallback is authorized.');
     }
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, explicitProviderId);
@@ -2372,6 +2342,9 @@ export class ProviderService {
     if (rawModel === CODEX_IMAGE_MODEL_ID && modality === 'image') {
       return { model: rawModel, providerId: CODEX_IMAGE_PROVIDER_ID };
     }
+    if (rawModel === CODEX_VIDEO_MODEL_ID && modality === 'video') {
+      return { model: rawModel, providerId: CODEX_VIDEO_PROVIDER_ID };
+    }
     if ((rawModel || rawProviderId === 'atlascloud') && atlasUpscalerForNode(input.nodeType, input)) {
       return { model: rawModel || undefined, providerId: 'atlascloud' };
     }
@@ -2985,7 +2958,7 @@ export class ProviderService {
 
   async generateVideo(req: VideoGenerationRequest): Promise<MediaGenerationResult> {
     currentGeneration()?.move('prepare');
-    const { model, provider } = await this.resolveModel(req.model, 'video', req.requiredProviderId ?? req.providerId, req.signal, {
+    const { model, provider, codex } = await this.resolveModel(req.model, 'video', req.requiredProviderId ?? req.providerId, req.signal, {
       requireProvider: req.requiredProviderId !== undefined,
       mode: req.mode,
       hasFirstFrame: Boolean(req.image),
@@ -2996,6 +2969,14 @@ export class ProviderService {
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     checkProviderSupport(provider, 'video', model.id);
+    if (codex) {
+      const { renderCodexVideo } = await import('./codex-video.ts');
+      const output = await renderCodexVideo(req, codex, normalizeVideoMode(req.mode, model.id, Boolean(req.image)));
+      return {
+        modelId: model.id, providerId: provider.id, estimatedCostUsd: 0,
+        outputs: await saveOutputIfRequested([output], req.saveToPath),
+      };
+    }
     const videoMode = normalizeVideoMode(req.mode, model.id);
     if (req.audio && videoMode === 'lipsync') assertLipsyncAudioSupport(model, provider);
     const referenceOnly = videoMode === 'reference-to-video';
@@ -3460,9 +3441,9 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
           audioTrackKind: data.audioTrackKind,
         };
         const rawModel = data.model?.trim() || '';
-        if (rawModel === CODEX_IMAGE_MODEL_ID) {
+        if (isCodexMediaModel(rawModel)) {
           const key = JSON.stringify([rawModel, modality, data.providerId, context.requireProvider,
-            normalizeImageMode(context.mode, rawModel), context.hasReferenceImages, Boolean(context.consistencyImagePaths?.length)]);
+            context.mode, context.hasFirstFrame, context.hasReferenceImages, Boolean(context.consistencyImagePaths?.length)]);
           if (!checked.has(key)) {
             await service.resolveModel(rawModel, modality, data.providerId, signal, context);
             checked.add(key);
