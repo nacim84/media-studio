@@ -688,7 +688,7 @@ async function handleJsonRpcMessage(
 
     case 'tools/list':
       return ok({
-        tools: listMcpToolSchemas(Boolean(deps.turn)),
+        tools: listMcpToolSchemas(Boolean(deps.turn), Boolean(deps.jobs)),
       });
 
     case 'tools/call': {
@@ -753,13 +753,11 @@ async function handleJsonRpcMessage(
 
 export async function handleMcpHttp(
   req: Request,
-  serverDeps: {
-    studioOrigin?: string; hosted?: boolean;
-    onFailure?: McpDeps['onFailure'];
+  serverDeps: Pick<McpDeps, 'studioOrigin' | 'onFailure' | 'canAccessProject' | 'jobs'> & {
+    hosted?: boolean;
     peer?: Peer;
     eventsShutdown?: AbortSignal;
     store: ProjectStore;
-    canAccessProject?: McpDeps['canAccessProject'];
     executor: WorkflowExecutor;
     providers: ProviderService;
     templateStore?: TemplateStore;
@@ -936,6 +934,7 @@ export async function handleMcpHttp(
     projectStore: serverDeps.store,
     canAccessProject: serverDeps.canAccessProject,
     executor: serverDeps.executor,
+    jobs: serverDeps.jobs,
     providers: serverDeps.providers,
     templateStore: serverDeps.templateStore,
     ...(serverDeps.adaptService ? { adaptService: serverDeps.adaptService } : {}),

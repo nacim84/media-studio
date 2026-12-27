@@ -143,6 +143,10 @@ Avec Codex CLI connecté à ChatGPT dans **OpenTV** (une connexion effectuée da
 
 Astra reçoit uniquement le prompt et renvoie des données de scène bornées (géométrie, matériaux, éclairage, caméra et transformations animées). Aucun Python ou autre code généré n’est exécuté. Blender rend sur CPU, à raison d’un clip à la fois, avec un plafond de 25 minutes pour le rendu. Le résultat est une animation 3D procédurale, pas une garantie de photoréalisme. Ce mode utilise l’abonnement ChatGPT du serveur, sans clé API ni repli vers AtlasCloud. Pour le retirer, retirer `astra-scene` des profils dans Dokploy et arrêter le seul conteneur `astra-scene-renderer` s’il tourne encore. Conserver les volumes des projets OpenTV.
 
+### Appels MCP longs depuis MilBee
+
+Sur le MCP HTTP autonome (`/mcp`), `opentv_run_node` accepte `returnJob: true` et renvoie un `jobId` à la mise en file, avant le rendu. Lire l’état de ce même identifiant avec `opentv_get_job`, sans relancer le nœud. Sans `returnJob`, le lancement reste synchrone. Les jobs partagent les limites, l’accès par projet et l’annulation de la file HTTP d’OpenTV. Après mise à jour, les clients qui vérifient les versions exactes des schémas doivent redécouvrir les outils avant d’activer ce parcours.
+
 ### Images Codex et montage MP4 depuis le terminal
 
 Installer [`opentv-codex-media`](../integrations/codex/opentv-codex-media/SKILL.md) dans `$CODEX_HOME/skills/opentv-codex-media/SKILL.md`, dans le conteneur et sous l'utilisateur `opentv`. Ce dossier est conservé dans `opentv-runtime`.

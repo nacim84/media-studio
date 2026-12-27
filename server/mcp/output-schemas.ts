@@ -313,6 +313,8 @@ const template = obj({
 });
 const canvasOutput = result(obj({ canvas }));
 
+export const HTTP_NODE_OUTPUT = obj({ canvasRevision, node: node.optional(), job, jobId: z.string().optional(), canvasId: z.string(), studioUrl });
+
 export const MCP_OUTPUT_SCHEMAS: Record<string, z.ZodTypeAny> = {
   opentv_list_projects: result(
     obj({

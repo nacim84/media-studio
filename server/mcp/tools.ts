@@ -49,6 +49,8 @@ import { loadCreativeSopBundle } from '../remake/creative-sop.ts';
 import { createAdaptMcpTools } from './adapt-tools.ts';
 import { createInteractiveMcpTools, INTERACTIVE_MCP_TOOL_CATEGORIES } from './interactive-tools.ts';
 import { MCP_OUTPUT_SCHEMAS } from './output-schemas.ts';
+import { runMcpNode, withNodeTicket } from './run-node.ts';
+import type { HttpJobs } from '../workflows/http-jobs.ts';
 import { enrichAssetRefsWithDimensions } from '../media/image-dimensions.ts';
 import { assertValidMediaInputs } from '../media/validate-media.ts';
 import {
@@ -168,6 +170,7 @@ export interface McpDeps {
   projectStore: ProjectStore;
   providers: ProviderService;
   executor: WorkflowExecutor;
+  jobs?: Pick<HttpJobs, 'submitNode'>;
   templateStore?: TemplateStore;
   adaptService?: AdaptService;
   onProjectCreated?: (projectId: string) => void | Promise<void>;
@@ -2294,31 +2297,8 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
       idempotencyKey: z.string().min(1).max(128).optional(),
     },
     handler: async (args, deps) => {
-      const result = await deps.executor.runNode(
-        String(args.projectId),
-        args.canvasId,
-        String(args.nodeId),
-        {
-          ...(deps.turn?.executionOptions(args.nodeId) ?? {
-            guarded: true,
-            expectedRevision: args.expectedRevision,
-            idempotencyKey: args.idempotencyKey,
-            requiredProviderId: args.requiredProviderId,
-          }),
-          autoCreateWorkflow: args.autoCreateWorkflow,
-          overrides: args.overrides,
-          canAccessProject: workflowAccess(deps, String(args.projectId)),
-          conversationKey: deps.conversationKey,
-          signal: deps.signal,
-          tracking: {
-            ctx: deps.trackingContext,
-            caller: deps.turn ? 'agent' : 'external_mcp',
-            chatId: deps.turn?.chatId,
-            turnId: deps.turn?.turnId,
-            runScope: 'single_node',
-          },
-        },
-      );
+      const result = await runMcpNode(args, deps, workflowAccess(deps, String(args.projectId)));
+      if ('jobId' in result) return result;
       rememberCurrent(deps, result.canvas.projectId, result.canvas.id);
       const studioUrl = await buildStudioPreviewUrl(deps, {
         projectId: result.canvas.projectId,
@@ -3726,7 +3706,7 @@ const readTurnResult: McpToolDefinition = {
   },
 };
 
-export function listMcpToolSchemas(scoped = false): Array<{
+export function listMcpToolSchemas(scoped = false, nodeTickets = false): Array<{
   name: string;
   title: string;
   description: string;
@@ -3734,7 +3714,7 @@ export function listMcpToolSchemas(scoped = false): Array<{
   outputSchema?: Record<string, unknown>;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }> {
-  const tools = scoped ? [...OPENTV_MCP_TOOLS, readTurnResult] : OPENTV_MCP_TOOLS;
+  const tools = scoped ? [...OPENTV_MCP_TOOLS, readTurnResult] : nodeTickets ? OPENTV_MCP_TOOLS.map(withNodeTicket) : OPENTV_MCP_TOOLS;
   return tools.map((tool) => ({
     name: tool.name,
     title: tool.title,
@@ -3782,7 +3762,8 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
     };
   }
   try {
-    const schema = z.object(tool.inputShape);
+    // Never strip a requested asynchronous mode and accidentally run synchronously.
+    const schema = z.object(withNodeTicket(tool).inputShape);
     const parsed = schema.parse(
       rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {},
     );
