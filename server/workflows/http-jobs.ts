@@ -291,6 +291,19 @@ export class HttpJobs {
       await dispose?.();
       throw error;
     }
+    const job = this.enqueue(spec, controller, work, exportOptions, dispose);
+    return c.json({ jobId: job.id, job, ...receipt }, 202, { 'Cache-Control': 'no-store' });
+  }
+
+  submitNode(projectId: string, canvasId: string, nodeId: string, work: (operation: Operation) => Promise<unknown>) {
+    if (!this.hasCapacityFor('node')) throw new Error('Job capacity reached');
+    const controller = new AbortController();
+    this.active.add(controller);
+    this.activeNodes.add(controller);
+    return this.enqueue({ kind: 'node', projectId, canvasId, nodeId, cancellable: true }, controller, work);
+  }
+
+  private enqueue(spec: Submission, controller: AbortController, work: (operation: Operation) => Promise<unknown>, exportOptions?: object, dispose?: () => Promise<void>) {
     const id = randomUUID();
     const queued = this.executor.submitJob({
       // Imports have no project yet. Give them a private, unlisted scope.
@@ -298,7 +311,7 @@ export class HttpJobs {
       id, startedAt: new Date().toISOString(), status: 'queued', progress: 0,
     }, controller);
     setImmediate(() => void this.execute(queued, controller, work, exportOptions).finally(() => dispose?.().catch(() => {})));
-    return c.json({ jobId: id, job: queued, ...receipt }, 202, { 'Cache-Control': 'no-store' });
+    return queued;
   }
 
   private async execute(queued: WorkflowJob, controller: AbortController, work: (operation: Operation) => Promise<unknown>, exportOptions?: object) {

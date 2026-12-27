@@ -3594,7 +3594,7 @@ export async function createServer(
       studioOrigin: currentBaseUrl,
       canAccessProject: options.canAccessProject ? id => canReadProject(c, id) : undefined,
       eventsShutdown: http.signal,
-      store, executor, providers, templateStore, adaptService,
+      store, executor, providers, templateStore, adaptService, jobs,
       onProjectCreated: watchCreatedProject,
       skillStore, agentRuntime, tracker,
     });
