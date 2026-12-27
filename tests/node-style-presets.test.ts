@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor, type ProviderGatewayLike } from '../server/workflows/executor.ts';
-import { OFFICIAL_MATERIAL_PRESETS } from '../shared/material-presets.ts';
+import { OFFICIAL_MATERIAL_PRESETS, QUICK_PROMPT_TEMPLATES } from '../shared/material-presets.ts';
 import {
   addNodeStylePreset,
   appendPresetPromptSnippet,
@@ -48,6 +48,16 @@ function makeMockProviders(overrides: Partial<ProviderGatewayLike> = {}): Provid
 }
 
 describe('Node style presets multi-select, counting, and prompt sync (OPEND-7292)', () => {
+  it('ships English descriptions and quick prompts in the preset picker', () => {
+    const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+    for (const { id, description } of OFFICIAL_MATERIAL_PRESETS) {
+      assert.doesNotMatch(description, cjk, id);
+    }
+    for (const { id, label, prompt } of QUICK_PROMPT_TEMPLATES) {
+      assert.doesNotMatch(`${label} ${prompt}`, cjk, id);
+    }
+  });
+
   it('supports multi-select and toggle/deselect in every category while keeping total and per-tab counts synced', () => {
     let presets: NodeStylePresets | undefined;
 
