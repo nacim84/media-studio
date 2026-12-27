@@ -1,3 +1,4 @@
+import { canvasDisplayName } from '@shared/canvas-names';
 import { Dialog } from '@base-ui/react/dialog';
 import '../common/confirm-dialog.css';
 import { Button } from 'open-design-ui/button';
@@ -103,7 +104,7 @@ export function CanvasDraftRecovery() {
               <Dialog.Title className="otv-modal-title">{copy.title}</Dialog.Title>
             </div>
             <div className="otv-modal-body otv-confirm-body">
-              <strong style={{ overflowWrap: 'anywhere' }}>{project.name} / {draft.canvas.name}</strong>
+              <strong style={{ overflowWrap: 'anywhere' }}>{project.name} / {canvasDisplayName(draft.canvas.name)}</strong>
               <Dialog.Description className="otv-confirm-description">
                 {home ? copy.home : conflict ? (draft.base ? copy.conflict : copy.replace) : copy.same}
               </Dialog.Description>

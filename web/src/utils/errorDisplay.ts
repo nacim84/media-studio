@@ -1,6 +1,8 @@
 import { DISPLAY_NAMES } from '../../../shared/brand.ts';
 import { contentPolicyCategory } from '../../../shared/content-policy.ts';
 import { outputPolicyNotice } from '../i18n/content-policy.ts';
+import type { CanvasNodeData } from '../../../shared/types.ts';
+import { upstreamIncomplete } from '../i18n/upstream-error.ts';
 import type { Locale } from '../i18n/locale.ts';
 
 // Defer the brand pattern so mounted builds can drop this module from the store entry.
@@ -18,12 +20,11 @@ export function registerTemplateMediaMessage(fn: TemplateMediaMessage) {
   templateMediaMessage = fn;
 }
 
-export type UserErrorCode =
-  | 'insufficient_balance'
-  | 'tier_limit_exceeded'
-  | 'auth_expired'
-  | 'rate_limited'
-  | 'video_concurrency_limit_exceeded';
+export type UserErrorCode = NonNullable<CanvasNodeData['errorCode']>;
+
+export function isUpstreamIncomplete(raw?: string, code?: UserErrorCode): boolean {
+  return code === 'upstream_incomplete' || raw?.trim() === upstreamIncomplete['zh-CN'] || raw?.trim() === upstreamIncomplete['en-US'];
+}
 
 export interface FormatUserErrorOptions {
   errorCode?: UserErrorCode;
@@ -172,6 +173,10 @@ export function formatUserError(
   const isZh = locale === 'zh-CN';
   const raw = extractRawMessage(input);
   const context = opts?.context ?? 'general';
+
+  if (isUpstreamIncomplete(raw, opts?.errorCode)) {
+    return upstreamIncomplete[locale];
+  }
 
   if (opts?.errorCode) {
     return formatByErrorCode(opts.errorCode, raw, isZh);

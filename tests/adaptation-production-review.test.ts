@@ -42,7 +42,11 @@ async function fixture(opts: {
   failedReview?: boolean; partial?: boolean;
   retake?: 'accepted' | 'kept' | 'failed' | 'story' | 'empty';
   tracker?: OpenTvTracker;
+  reviewLocale?: 'fr-FR';
 } = {}) {
+  const finding = opts.reviewLocale === 'fr-FR' ? {
+    ...issue, reason: 'Le foulard change de main sans transition.', suggestion: 'Garder le foulard dans la main droite.',
+  } : issue;
   const store = new ProjectStore(dir);
   const { project, canvas } = await store.createProject({
     name: 'integration', tags: ['adaptation'],
@@ -91,7 +95,7 @@ async function fixture(opts: {
         calls.push('retake' + i);
         if (opts.retake === 'empty') return { model: videoModel, costUsd: 0.15, outputs: [] };
         if (opts.retake === 'failed') throw new Error('mock failure');
-        assert.ok(input.prompt.includes(issue.suggestion));
+        assert.ok(input.prompt.includes(finding.suggestion));
         assert.equal(!!input.firstFramePath, !!opts.frames);
         await input.beforeDispatch?.();
       } else calls.push('video' + i);
@@ -107,16 +111,17 @@ async function fixture(opts: {
       const final = Array.isArray(JSON.parse(brief));
       calls.push(final ? 'film' : 'continuity');
       reviews.push({ brief, duration: durationSec, video: input.video });
+      if (final && opts.reviewLocale) assert.match(input.system, /reason and suggestion.*French/);
       if (final && opts.retake === 'accepted' && calls.includes('retake1')) return '{"status":"passed","issues":[]}';
       if (final && opts.retake === 'story') return JSON.stringify({ issues: [{ ...issue, kind: 'story' }] });
       if (opts.failedReview) throw new Error('review offline');
-      return JSON.stringify(final ? { status: 'issues', issues: [issue] } : { status: 'passed', ending, issues: [] });
+      return JSON.stringify(final ? { status: 'issues', issues: [finding] } : { status: 'passed', ending, issues: [] });
     },
     async generateAudio() { throw new Error('unexpected TTS'); },
     async generateText() { throw new Error('unexpected script generation'); },
   }, {}, opts.tracker);
   const run = async (nodeIds: string[], guarded = false) => {
-    const result = await executor.runWorkflow(project.id, graph.id, { nodeIds, guarded, expectedRevision: graph.revision });
+    const result = await executor.runWorkflow(project.id, graph.id, { nodeIds, guarded, expectedRevision: graph.revision, reviewLocale: opts.reviewLocale });
     assert.equal(result.job.status, 'completed', result.job.message);
     return result.canvas;
   };
@@ -210,7 +215,7 @@ test('review outage keeps the render, records unavailability and passes no imagi
 
 test('a single opt-in correction replaces both active takes only after full review and preserves history', media, async () => {
   for (const retake of ['accepted', 'kept', 'failed', 'story'] as const) {
-    const f = await fixture({ retake, frames: retake === 'accepted' });
+    const f = await fixture({ retake, frames: retake === 'accepted', reviewLocale: retake === 'kept' ? 'fr-FR' : undefined });
     const idsToRun = f.graph.nodes.filter(n => n.type !== 'script').map(n => n.id);
     const canvas = await f.run(idsToRun);
     const editor = canvas.nodes.find(n => n.id === editorId)!.data;
@@ -219,6 +224,7 @@ test('a single opt-in correction replaces both active takes only after full revi
     const accepted = retake === 'accepted';
     assert.deepEqual(f.calls.filter(c => c.startsWith('retake')), retake === 'story' ? [] : ['retake1']);
     assert.equal(review.status, accepted ? 'passed' : 'issues');
+    if (retake === 'kept') assert.match(review.issues[0]?.reason ?? '', /Le foulard change de main/);
     assert.equal(review.retake?.outcome, retake === 'story' ? undefined : retake);
     assert.equal(f.calls.filter(c => c === 'film').length, accepted || retake === 'kept' ? 2 : 1);
     assert.equal(review.assetId, editor.outputAssets![0].id);

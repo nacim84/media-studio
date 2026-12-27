@@ -1,16 +1,14 @@
 import type { AdaptProductionSettings, CanvasEdge, CanvasNodeData } from '../../../../shared/types.ts';
 
-export const directVideoNotice = '纯文生视频不使用参考图，会跳过首帧检查。跨段的人物外观和动作可能不连贯。';
+import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace.ts';
 
 export function reviewOptions(mode: string) {
   return { autoFilmReview: mode === 'review' || mode === 'retake', autoRetake: mode === 'retake' };
 }
 
-export function reviewNotice(settings: AdaptProductionSettings) {
+export function reviewNotice(settings: AdaptProductionSettings, copy: RemakeWorkspaceCopy) {
   if (!settings.autoFilmReview) return '';
-  return '自动审片会调用视频理解模型，可能产生费用。' + (settings.autoRetake
-    ? '仅生成全片时，整集最多多拍一段，额外计费。只在复审通过后自动换用。'
-    : '不会自动重拍。');
+  return copy.filmReviewCharge + (settings.autoRetake ? copy.autoRetakeCharge : copy.noAutomaticRetake);
 }
 
 export function supportsRevision(number: number, direct: boolean,

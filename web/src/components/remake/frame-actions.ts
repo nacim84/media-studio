@@ -26,16 +26,16 @@ export function frameSnapshot(canvas: CanvasDocument, number: number): string | 
 }
 
 export function checkFrameChoice(entry: QueuedFrame, canvas: CanvasDocument, jobs: WorkflowJob[], scope: string) {
-  if (entry.scope !== scope) return '账号状态已变化，请重新确认。';
+  if (entry.scope !== scope) return 'queueScopeChanged';
   const related = jobs.filter(j => j.projectId === canvas.projectId && (!j.canvasId || j.canvasId === canvas.id));
   const batch = related.find(j => j.kind === 'workflow' && j.id === entry.batchId);
-  if (!batch || batch.status === 'cancelled') return '原任务已停止或找不到。';
+  if (!batch || batch.status === 'cancelled') return 'queueBatchMissing';
   if (related.some(j => j.status === 'running' || j.status === 'queued') ||
       canvas.nodes.some(n => n.data.status === 'running' || n.data.status === 'queued')) {
-    return '还有其他任务运行，请稍后重试。';
+    return 'queueBatchBusy';
   }
   if (!canvas.revision || frameSnapshot(canvas, entry.number) !== entry.snapshot) {
-    return '首帧、拍摄设置或审查建议已变化，请重新确认。';
+    return 'queueFrameChanged';
   }
 }
 

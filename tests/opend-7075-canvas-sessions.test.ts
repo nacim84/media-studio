@@ -987,7 +987,7 @@ describe('OPEND-7075: Canvas-Scoped Agent Sessions & Isolation', () => {
         () => {
           const rows = Array.from(document.querySelectorAll('.otv-session-row'));
           const combined = rows.map((r) => r.textContent || '').join('\n');
-          return rows.length >= 2 && combined.includes('Canvas 1') && combined.includes('画布 2');
+          return rows.length >= 2 && combined.includes('Canvas 1') && combined.includes('Canvas 2');
         },
         { timeout: 10_000 },
       );

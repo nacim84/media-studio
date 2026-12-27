@@ -2,6 +2,7 @@ import { ConfirmDialogStyles } from '../common/ConfirmDialogStyles';
 import { use, useEffect, useRef, useState, type RefObject } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
+import { canvasDisplayName } from '@shared/canvas-names';
 import type { CanvasDocument } from '@shared/types';
 import { api } from '../../api/client';
 import { PortalContainer } from '../../productRoot';
@@ -38,14 +39,15 @@ export function RenameCanvasDialog({ projectId, id, isZh, onClose, returnFocus }
       const canvas = await api.getCanvas(projectId, id, AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]));
       if (controller.signal.aborted) return;
       setBase(canvas);
-      setValue(canvas.name);
+      setValue(canvasDisplayName(canvas.name));
     };
     void load().catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [projectId, id, flush, hasUnsavedChanges]);
   useEffect(() => { input.current?.select(); }, [base]);
 
-  const disabled = saving || !base?.revision || !value.trim() || value.trim() === base.name;
+  const name = value.trim();
+  const disabled = saving || !base?.revision || !name || name === base.name || name === canvasDisplayName(base.name);
   const submit = async () => {
     if (!base || disabled) return;
     setSaving(true);
@@ -84,7 +86,7 @@ export function RenameCanvasDialog({ projectId, id, isZh, onClose, returnFocus }
               <div className="otv-modal-body otv-confirm-body">
                 <Dialog.Description className="otv-confirm-description" aria-live="polite">
                   {conflict
-                    ? (isZh ? `画布已在别处更新。当前名称为「${base?.name}」。` : `Canvas changed elsewhere. Current name: “${base?.name}”.`)
+                    ? (isZh ? `画布已在别处更新。当前名称为「${canvasDisplayName(base?.name ?? '')}」。` : `Canvas changed elsewhere. Current name: “${canvasDisplayName(base?.name ?? '')}”.`)
                     : (isZh ? '只修改这张画布，项目名称不变。' : 'Only this canvas will be renamed.')}
                 </Dialog.Description>
                 <label>

@@ -5,7 +5,7 @@ import RiUserAddLine from 'open-design-ui/icons/user-add-line';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
-import { MATERIAL_CATEGORY_TABS, OFFICIAL_MATERIAL_PRESETS } from '@shared/material-presets';
+import { materialPresetName, MATERIAL_CATEGORY_TABS, OFFICIAL_MATERIAL_PRESETS } from '@shared/material-presets';
 import {
   addNodeStylePreset,
   appendPresetPromptSnippet,
@@ -52,6 +52,7 @@ export const MaterialSquareDrawer: React.FC = () => {
   }, [sourceFilter, userPresets, category]);
 
   const applyPreset = (preset: MaterialPreset) => {
+    const name = materialPresetName(preset, isZh);
     if (presetTargetNode) {
       const { presets: nextPresets, added } = addNodeStylePreset(
         presetTargetNode.data.presets,
@@ -84,8 +85,8 @@ export const MaterialSquareDrawer: React.FC = () => {
       );
       pushToast(
         isZh
-          ? `已将「${preset.name}」应用到 ${presetTargetNode.data.label}`
-          : `Applied "${preset.nameEn}" to ${presetTargetNode.data.label}`,
+          ? `已将「${name}」应用到 ${presetTargetNode.data.label}`
+          : `Applied "${name}" to ${presetTargetNode.data.label}`,
         'success',
       );
       return;
@@ -95,14 +96,14 @@ export const MaterialSquareDrawer: React.FC = () => {
     const { presets: initialPresets } = addNodeStylePreset(undefined, preset.category, preset.id);
     addNode(targetType, {
       data: {
-        label: preset.category === 'character' ? `${isZh ? '角色' : 'Character'}: ${preset.name}` : preset.name,
+        label: preset.category === 'character' ? `${isZh ? '角色' : 'Character'}: ${name}` : name,
         prompt: preset.promptSnippet,
         aspectRatio: preset.aspectHint ?? '9:16',
         presets: initialPresets,
       },
     });
     pushToast(
-      isZh ? `已在画布创建「${preset.name}」参考节点` : `Created reference node for "${preset.nameEn}"`,
+      isZh ? `已在画布创建「${name}」参考节点` : `Created reference node for "${name}"`,
       'success',
     );
   };
@@ -308,14 +309,14 @@ export const MaterialSquareDrawer: React.FC = () => {
               </div>
 
               <div className="otv-material-card-body">
-                <span className="otv-material-card-title" title={isZh ? preset.name : preset.nameEn}>
-                  {isZh ? preset.name : preset.nameEn}
+                <span className="otv-material-card-title" title={materialPresetName(preset, isZh)}>
+                  {materialPresetName(preset, isZh)}
                 </span>
                 <span className="otv-material-card-desc">
-                  {preset.characterSheet ? preset.characterSheet.wardrobe : preset.description}
+                  {preset.characterSheet && (isZh || preset.source !== 'official') ? preset.characterSheet.wardrobe : preset.description}
                 </span>
                 <div className="otv-material-card-tags">
-                  {preset.tags.slice(0, 2).map((tag) => (
+                  {(!isZh && preset.source === 'official' ? preset.tagsEn ?? [] : preset.tags).slice(0, 2).map((tag) => (
                     <span key={tag} className="otv-badge otv-drawer-badge-sm">
                       {tag}
                     </span>

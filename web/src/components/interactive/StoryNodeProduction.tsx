@@ -12,6 +12,7 @@ import type { AssetItem } from '@shared/types';
 import { api } from '@/api/client';
 import { storyMediaUrl } from '@/api/interactive';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/common/SelectDropdown';
+import { useI18n } from '@/store/useI18n';
 import { modelOption, useProductionModels } from '@/components/remake/ProductionSettings';
 import type { InteractivePlayerCopy } from '@/i18n/interactive-player';
 import type { StoryNodeInspectorProps } from './StoryNodeInspector';
@@ -171,6 +172,7 @@ function Production({ editor, disabled, onGenerate }: {
   const { story, node, update, copy } = editor;
   const { characterIds = [] } = node;
   const models = useProductionModels();
+  const modelCopy = useI18n().remakeWorkspace;
   const [image, setImage] = useState(STORY_DEFAULT);
   const [video, setVideo] = useState(STORY_DEFAULT);
   const [duration, setDuration] = useState<number>();
@@ -194,7 +196,7 @@ function Production({ editor, disabled, onGenerate }: {
         value={kind === 'image' ? image : video} onValueChange={kind === 'image' ? setImage : setVideo}
         menuStyle={{ maxWidth: 'min(420px, 90vw)' }}
         options={[{ value: STORY_DEFAULT, label: copy.defaultModel },
-          ...models[kind === 'image' ? 'imageModel' : 'videoModel'].map(modelOption)]} />
+          ...models[kind === 'image' ? 'imageModel' : 'videoModel'].map(m => modelOption(m, modelCopy))]} />
     </div>
   );
   async function generate(kind: StoryNodeGenerateRequest['target']) {

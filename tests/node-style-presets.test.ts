@@ -50,8 +50,9 @@ function makeMockProviders(overrides: Partial<ProviderGatewayLike> = {}): Provid
 describe('Node style presets multi-select, counting, and prompt sync (OPEND-7292)', () => {
   it('ships English descriptions and quick prompts in the preset picker', () => {
     const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-    for (const { id, description } of OFFICIAL_MATERIAL_PRESETS) {
-      assert.doesNotMatch(description, cjk, id);
+    for (const { id, description, nameEn, tags, tagsEn } of OFFICIAL_MATERIAL_PRESETS) {
+      assert.equal(tagsEn?.length, tags.length, id);
+      assert.doesNotMatch([nameEn, description, ...(tagsEn ?? [])].join(' '), cjk, id);
     }
     for (const { id, label, prompt } of QUICK_PROMPT_TEMPLATES) {
       assert.doesNotMatch(`${label} ${prompt}`, cjk, id);

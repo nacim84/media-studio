@@ -479,9 +479,9 @@ function readLanguagePreference(preferences: Preferences): LanguagePreference {
     const param = new URLSearchParams(window.location.search).get('lang');
     const stored = preferences.get(STORAGE_LOCALE);
     if (param === 'system') return 'system';
-    return matchLanguage(param) ?? (stored === 'system' ? 'system' : matchLanguage(stored) ?? 'zh-CN');
+    return matchLanguage(param) ?? matchLanguage(stored) ?? 'system';
   } catch {
-    return 'zh-CN';
+    return 'system';
   }
 }
 

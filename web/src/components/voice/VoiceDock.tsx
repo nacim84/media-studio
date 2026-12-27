@@ -187,10 +187,11 @@ export function VoiceDock({ position, compact, orbClass = '', onExpand, children
       attributes: true,
       attributeFilter: ['class', 'hidden', 'aria-expanded', 'data-state'],
     });
-    window.addEventListener('resize', schedule);
+    const onResize = () => { place(); schedule(); };
+    window.addEventListener('resize', onResize);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', schedule);
+      window.removeEventListener('resize', onResize);
       window.clearTimeout(timer);
       window.clearTimeout(settleTimer);
     };

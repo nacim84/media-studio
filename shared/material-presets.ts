@@ -1,5 +1,9 @@
 import type { MaterialCategory, MaterialPreset } from './types.ts';
 
+export function materialPresetName(preset: MaterialPreset, chinese: boolean): string {
+  return chinese || preset.source !== 'official' ? preset.name : preset.nameEn;
+}
+
 export const MATERIAL_CATEGORY_TABS: Array<{
   id: MaterialCategory;
   label: string;
@@ -24,6 +28,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'Chinese young man in his late 20s, sharp jawline, subtle scar above right eyebrow, damp black hair, dark tailored trench coat with glowing cyan collar trim, brooding expression',
     tags: ['短剧男主', '赛博', '悬疑'],
+    tagsEn: ['Drama lead', 'Cyberpunk', 'Mystery'],
     source: 'official',
     aspectHint: '9:16',
     characterSheet: {
@@ -41,6 +46,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'East Asian young woman, sleek silver-ash bob hair, translucent techwear rain jacket over black crop top, luminous holographic visor glasses, calm determined gaze',
     tags: ['漫剧女主', '机能风', '科幻'],
+    tagsEn: ['Animated drama', 'Techwear', 'Sci-fi'],
     source: 'official',
     aspectHint: '9:16',
     characterSheet: {
@@ -58,6 +64,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'Chinese martial hero in dark ink embroidered Tang-style robe with subtle gold circuit patterns, sleek obsidian cybernetic left forearm, holding a bronze-glowing jian sword',
     tags: ['国风赛博', '漫剧', '武侠'],
+    tagsEn: ['Chinese cyberpunk', 'Animated drama', 'Martial arts'],
     source: 'official',
     aspectHint: '9:16',
     characterSheet: {
@@ -75,6 +82,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'Handsome East Asian man in early 30s, tailored charcoal three-piece suit, thin gold-rimmed glasses, sleek swept-back dark hair, composed commanding aura',
     tags: ['都市情感', '反转短剧', '现代'],
+    tagsEn: ['Urban romance', 'Plot twist', 'Contemporary'],
     source: 'official',
     aspectHint: '9:16',
     characterSheet: {
@@ -94,6 +102,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'cinematic live-action film still, 35mm anamorphic lens, wet asphalt reflections, atmospheric rain mist, subtle film grain, dramatic chiaroscuro lighting',
     tags: ['真人短剧', '电影感', '夜景'],
+    tagsEn: ['Live action', 'Cinematic', 'Night scene'],
     source: 'official',
   },
   {
@@ -105,6 +114,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'high-detail Chinese donghua / motion comic illustration, crisp ink linework, Tang dynasty architecture fused with glowing holographic lanterns, dramatic rim light, ultra detailed',
     tags: ['漫剧', '国风', '赛博'],
+    tagsEn: ['Animated drama', 'Chinese style', 'Cyberpunk'],
     source: 'official',
   },
   {
@@ -116,6 +126,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'high-end modern urban TV drama photography, clean studio softbox key light, luxury penthouse glass backdrop, crisp focus, natural skin texture',
     tags: ['都市短剧', '写实', '竖屏'],
+    tagsEn: ['Urban drama', 'Realism', 'Portrait'],
     source: 'official',
   },
   {
@@ -127,6 +138,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'premium Korean/Chinese webtoon key art, luminous cel-shaded painterly finish, expressive eyes, flowing hair strands, dramatic bloom highlights',
     tags: ['漫剧', '二次元', '唯美'],
+    tagsEn: ['Animated drama', 'Anime', 'Dreamlike'],
     source: 'official',
   },
 
@@ -140,6 +152,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'color palette of deep midnight teal, electric cyan, and warm amber-orange neon accents, high cinematic contrast',
     tags: ['冷暖撞色', '悬疑', '赛博'],
+    tagsEn: ['Warm/cool contrast', 'Mystery', 'Cyberpunk'],
     source: 'official',
     swatchColors: ['#0b1d26', '#16c2d5', '#ff8c38', '#ffd29d'],
   },
@@ -152,6 +165,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'color palette of obsidian ink black, vermilion crimson, and burnished antique gold highlights, rich ceremonial atmosphere',
     tags: ['国风', '漫剧', '史诗'],
+    tagsEn: ['Chinese style', 'Animated drama', 'Epic'],
     source: 'official',
     swatchColors: ['#111015', '#b8292f', '#e0a94f', '#f4dec2'],
   },
@@ -164,6 +178,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'sophisticated muted slate gray and warm champagne gold color grading, clean editorial look',
     tags: ['都市', '高级感', '写实'],
+    tagsEn: ['Urban', 'Luxury', 'Realism'],
     source: 'official',
     swatchColors: ['#1e2229', '#4a5260', '#c7b299', '#f2e8dc'],
   },
@@ -176,6 +191,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'vivid deep violet, ultraviolet mist, and magenta neon edge lighting, dreamy nocturnal palette',
     tags: ['夜景', '幻想', '霓虹'],
+    tagsEn: ['Night scene', 'Fantasy', 'Neon'],
     source: 'official',
     swatchColors: ['#160f29', '#5a2ca0', '#e040fb', '#98e2ff'],
   },
@@ -190,6 +206,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'vertical 9:16 framing, subject positioned in upper-third rule-of-thirds intersection, clean headroom, lower quarter uncluttered for dialogue subtitles',
     tags: ['竖屏短剧', '字幕安全区'],
+    tagsEn: ['Portrait drama', 'Subtitle safe area'],
     source: 'official',
     aspectHint: '9:16',
   },
@@ -202,6 +219,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'over-the-shoulder two-shot composition, blurred foreground silhouette framing the speaker in sharp focus, intense dramatic tension',
     tags: ['对话', '冲突', '反转'],
+    tagsEn: ['Dialogue', 'Conflict', 'Plot twist'],
     source: 'official',
   },
   {
@@ -213,6 +231,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'subtle 12-degree Dutch tilt composition, diagonal leading lines, psychological tension and urgency',
     tags: ['悬疑', '高潮', '危机'],
+    tagsEn: ['Mystery', 'Climax', 'Danger'],
     source: 'official',
   },
   {
@@ -224,6 +243,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'dramatic low-angle upward framing, towering architectural background converging overhead, heroic dominant presence',
     tags: ['爽剧名场面', '气场', '动作'],
+    tagsEn: ['Standout moment', 'Presence', 'Action'],
     source: 'official',
   },
 
@@ -237,6 +257,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'snappy kinetic motion, sudden dramatic eye-contact pause at climax, high-retention 3-second short-drama hook pacing',
     tags: ['黄金3秒', '开场', '快节奏'],
+    tagsEn: ['Three-second hook', 'Opening', 'Fast pacing'],
     source: 'official',
   },
   {
@@ -248,6 +269,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'graceful slow-motion movement, drifting rain droplets and subtle fabric motion, lingering emotional suspense',
     tags: ['情感', '独白', '慢动作'],
+    tagsEn: ['Emotion', 'Monologue', 'Slow motion'],
     source: 'official',
   },
   {
@@ -259,6 +281,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'explosive kinetic burst with crisp motion blur, sharp anticipation pose followed by decisive strike',
     tags: ['动作', '漫剧打斗', '爆发'],
+    tagsEn: ['Action', 'Animated combat', 'Burst'],
     source: 'official',
   },
 
@@ -272,6 +295,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'smooth slow dolly-in camera movement closing into an expressive medium close-up, shallow 85mm f/1.4 depth of field',
     tags: ['推镜', '微表情', '特写'],
+    tagsEn: ['Push-in', 'Microexpressions', 'Close-up'],
     source: 'official',
   },
   {
@@ -283,6 +307,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'cinematic 90-degree orbital camera arc around the subject, parallax background lights sweeping past',
     tags: ['环绕', '觉醒', '名场面'],
+    tagsEn: ['Orbit', 'Awakening', 'Standout moment'],
     source: 'official',
   },
   {
@@ -294,6 +319,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'immersive handheld tracking shot following closely behind/beside the character, dynamic 35mm wide-angle energy',
     tags: ['跟拍', '追逐', '临场感'],
+    tagsEn: ['Tracking', 'Chase', 'Immersive'],
     source: 'official',
   },
   {
@@ -305,6 +331,7 @@ export const OFFICIAL_MATERIAL_PRESETS: MaterialPreset[] = [
     promptSnippet:
       'sweeping crane-up camera reveal rising from street-level subject to panoramic glowing skyline',
     tags: ['空镜', '开篇', '大场面'],
+    tagsEn: ['Establishing shot', 'Opening', 'Grand scale'],
     source: 'official',
   },
 ];

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { enRemakeWorkspace } from '../web/src/i18n/remake-workspace.ts';
+import { zhRemakeWorkspace } from '../web/src/i18n/remake-workspace-zh.ts';
 import test from 'node:test';
 import {
   currentObservation, reviewNotice, reviewOptions, revisionFromIssue, seekFilm, supportsRevision,
@@ -60,11 +62,13 @@ test('director can revise built-in direct shots and matching single frames only'
 });
 
 test('automatic paid retake requires an explicit choice and is reset when leaving that mode', () => {
-  const notice = (mode: string) => reviewNotice(reviewOptions(mode) as AdaptProductionSettings);
+  const notice = (mode: string) => reviewNotice(reviewOptions(mode) as AdaptProductionSettings, zhRemakeWorkspace);
   assert.deepEqual(reviewOptions('off'), { autoFilmReview: false, autoRetake: false });
   assert.deepEqual(reviewOptions('review'), { autoFilmReview: true, autoRetake: false });
   assert.deepEqual(reviewOptions('retake'), { autoFilmReview: true, autoRetake: true });
   assert.equal(notice('off'), '');
   assert.match(notice('review'), /不会自动重拍/);
   assert.match(notice('retake'), /最多多拍一段.*额外计费.*复审通过/);
+  assert.match(reviewNotice(reviewOptions('retake') as AdaptProductionSettings, enRemakeWorkspace),
+    /up to one segment.*additional charge.*passes review/);
 });

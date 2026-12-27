@@ -32,8 +32,66 @@ async function openStudio(context: TestContext) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 800 });
   await page.setCacheEnabled(false);
-  return { page, url };
+  return { page, url, studio };
 }
+
+test('Remake follows browser language and keeps its analysis workspace English when requested', async context => {
+  const fixture = await openStudio(context);
+  if (!fixture) return;
+  const { page, url } = fixture;
+  await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, 'languages', { value: ['fr-FR'] }));
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    if (request.url().endsWith('/api/remake/adapt/analyze')) {
+      return void request.respond({
+        status: 200, contentType: 'application/json', body: JSON.stringify({ analysis: {
+          id: 'localized-analysis', sourceKind: 'story', sourceTitle: 'A lighthouse', aspectRatio: '9:16',
+          characters: [], relationships: [], beats: [], suggestions: [], viralFormula: {},
+        } }),
+      });
+    }
+    if (request.url().startsWith(url + '/') || request.url().startsWith('data:')) return void request.continue();
+    void request.abort();
+  });
+  await page.goto(url + '/remake');
+  await page.waitForSelector('[data-testid="adapt-hub"]');
+  assert.match(await page.evaluate(() => document.documentElement.lang), /^fr(?:-|$)/);
+
+  await page.goto(url + '/remake?lang=en');
+  await page.locator('::-p-aria(Story[role="tab"])').click();
+  await page.locator('.adp-story-title').fill('A lighthouse');
+  await page.locator('[data-testid="adapt-story-input"]').fill('A lighthouse keeper finds a letter from tomorrow.');
+  await page.locator('[data-testid="adapt-analyze-btn"]:enabled').click();
+  await page.waitForSelector('[data-testid="adapt-workspace"]');
+  const headings = await page.$$eval('[data-testid="adapt-workspace"] h2', els => els.map(el => el.textContent));
+  assert.ok(headings.includes('Character relationships'));
+  assert.ok(headings.includes('Choose an adaptation direction'));
+  assert.equal(await page.$eval('[data-testid="adapt-regenerate-btn"]', el => el.textContent?.trim()), 'Refresh ideas');
+});
+
+test('English canvas shows English official Materials and preserves stored legacy canvas names', async context => {
+  const fixture = await openStudio(context);
+  if (!fixture) return;
+  const { page, url, studio } = fixture;
+  const { project, canvas } = await studio.store.createProject({ name: 'Localization', initialCanvasName: '\u753b\u5e03 1' });
+  const other = await studio.store.createCanvas(project.id, { name: '\u753b\u5e03 2', activate: false });
+  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=en`);
+  await page.locator('.otv-rail-btn[aria-label="Materials"]').click();
+  await page.waitForSelector('.otv-material-card');
+  const card = await page.$eval('.otv-material-card', el => (el as HTMLElement).innerText);
+  assert.match(card, /Lin Ye.*Neon Detective/);
+  assert.match(card, /Cyberpunk/);
+  assert.doesNotMatch(card, /\p{Script=Han}/u);
+  await page.locator('.otv-material-card').click();
+  await page.waitForFunction(() => document.querySelector('.react-flow__node')?.textContent?.includes('Character: Lin Ye'));
+
+  await page.locator('[data-testid="canvas-switcher-btn"]').click();
+  await page.locator(`[data-testid="rename-canvas-btn-${other.id}"]`).click();
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[data-testid="canvas-name-input"]')?.value === 'Canvas 2');
+  assert.ok(await page.$eval('[data-testid="rename-save"]', el => (el as HTMLButtonElement).disabled));
+  await page.locator('[data-testid="rename-cancel"]').click();
+  assert.equal((await studio.store.getCanvas(project.id, other.id)).name, '\u753b\u5e03 2');
+});
 
 test('remake keeps independent source drafts through navigation, failure and successful analysis', async context => {
   const studio = await openStudio(context);

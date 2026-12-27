@@ -9,6 +9,7 @@ import RiPencilLine from 'open-design-ui/icons/pencil-line';
 import RiPushpinLine from 'open-design-ui/icons/pushpin-line';
 import RiSearchLine from 'open-design-ui/icons/search-line';
 import { CompactContextIcon } from '@/components/common/ToolIcons';
+import { canvasDisplayName } from '@shared/canvas-names';
 import type { AgentSession, AgentTaskSummary } from '@shared/types';
 
 const EMPTY_SESSIONS: AgentSession[] = [];
@@ -78,7 +79,8 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
       if (!proj) return undefined;
       const effectiveCid = task.canvasId?.trim() || resolveLegacyCanvasId(proj.canvases);
       if (!effectiveCid) return undefined;
-      return proj.canvases.find((c) => c.id === effectiveCid)?.name;
+      const name = proj.canvases.find((c) => c.id === effectiveCid)?.name;
+      return name === undefined ? undefined : canvasDisplayName(name);
     };
   }, [projects]);
 

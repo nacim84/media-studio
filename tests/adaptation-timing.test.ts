@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { enRemakeWorkspace } from '../web/src/i18n/remake-workspace.ts';
 import { configureProduction, readProduction } from '../shared/adapt-production.ts';
 import { planShotTiming, shootingDurations, speechSeconds, timingNote } from '../shared/adapt-timing.ts';
 import type { ModelDescriptor } from '../shared/types.ts';
@@ -24,7 +25,7 @@ test('pacing distinguishes estimated speech from allowed durations and leaves un
   assert.equal(speechSeconds('Alex, wait!'), 1);
   const shot = { dialogue, durationSec: 5 };
   assert.equal(planShotTiming(shot).durationSec, 5);
-  assert.match(timingNote(planShotTiming(shot, short)), /精简台词/);
+  assert.match(timingNote(planShotTiming(shot, short), enRemakeWorkspace), /Shorten the lines/);
   assert.equal(planShotTiming(shot, long).durationSec, 10);
   assert.equal(planShotTiming({ dialogue: '', durationSec: 6 }, long).durationSec, 5);
   assert.equal(planShotTiming({ dialogue: '', durationSec: 45 }, long).durationSec, 45);

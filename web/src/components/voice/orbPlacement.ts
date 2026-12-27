@@ -46,6 +46,7 @@ export const ORB_OBSTACLE_SELECTOR = [
   '[role="scrollbar"]',
   '[role="separator"]',
   '.otv-agent-composer-box',
+  '.otv-param-dock-wrap',
 ].join(',');
 
 const VIEWPORT_MARGIN = 8;

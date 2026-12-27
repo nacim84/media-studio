@@ -174,16 +174,14 @@ import {
 import { observeConnection } from './connection-tracking.ts';
 import { resolveProjectCreateTracking } from './tracking-inputs.ts';
 import { injectTrackingRuntimeConfigIntoHtml } from '../shared/tracking-config.ts';
-import { injectUiPreferencesIntoHtml, parseUiPreferenceSource } from '../shared/ui-preferences.ts';
+import { injectUiPreferencesIntoHtml, parseUiLocale, parseUiPreferenceSource } from '../shared/ui-preferences.ts';
 import { lazyRemake, mountLazyRemake } from './remake/lazy.ts';
 import { lazyInteractive, mountLazyInteractive } from './interactive/lazy.ts';
 import { HttpJobs, archiveDisposition, operationFailure, type JobLimits } from './workflows/http-jobs.ts';
 import { editorDimensions, editorRenderSettings } from './workflows/editor-render.ts';
 import { serverEntryOptions } from './deployment.ts';
 import { NodeValidationError, WorkflowExecutor } from './workflows/executor.ts';
-
 const __filename = fileURLToPath(import.meta.url);
-
 const STATIC_MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -204,7 +202,6 @@ const STATIC_MIME_TYPES: Record<string, string> = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8',
 };
-
 export interface ServerOptions {
   jobLimits?: JobLimits;
   // Only process entries with a dedicated local user may share the host's Codex login.
@@ -235,7 +232,6 @@ export interface ServerOptions {
   skills?: SkillStoreOptions;
   skillStore?: SkillStore;
 }
-
 export interface OpenTvServerHandle {
   apiToken?: string;
   app: Hono;
@@ -1607,7 +1603,8 @@ export async function createServer(
       typeof rawBody.idempotencyKey === 'string' ? rawBody.idempotencyKey.trim() : undefined;
     const headerIdempotencyKey = c.req.header('idempotency-key')?.trim() || undefined;
     const idempotencyKey = headerIdempotencyKey || bodyIdempotencyKey || undefined;
-    const { idempotencyKey: _ignoredKey, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, ...overrides } = rawBody;
+    const { idempotencyKey: _ignoredKey, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, reviewLocale, ...overrides } = rawBody;
+    const locale = parseUiLocale(reviewLocale);
     if (confirmation !== undefined) {
       if (Object.keys(overrides).length) throw new NodeValidationError('Review overrides separately.');
       const checked = await checkedSelection(c, projectId, canvasId, { nodeIds: [nodeId] }, expectedRevision, confirmation as RunConfirmation);
@@ -1625,6 +1622,7 @@ export async function createServer(
         idempotencyKey,
         expectedRevision,
         expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
+        reviewLocale: locale === 'system' ? undefined : locale,
         confirmedVideoOrderId: typeof confirmedVideoOrderId === 'string' ? confirmedVideoOrderId : undefined,
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
         signal,
@@ -1678,7 +1676,9 @@ export async function createServer(
       expectedVideoSpecs?: ExpectedVideoSpecs;
       concurrency?: number;
       stopOnError?: boolean;
+      reviewLocale?: unknown;
     };
+    const locale = parseUiLocale(body.reviewLocale);
     let scope;
     try {
       scope = parseWorkflowScope(body);
@@ -1703,7 +1703,7 @@ export async function createServer(
         ...(checked ? { nodeIds: checked.nodeIds, reviewedOverrides: checked.overrides } : scope),
         expectedRevision: body.expectedRevision,
         expectedVideoSpecs: body.expectedVideoSpecs,
-        concurrency: body.concurrency,
+        concurrency: body.concurrency, reviewLocale: locale === 'system' ? undefined : locale,
         stopOnError: checked ? true : body.stopOnError,
         signal,
         tracking: {

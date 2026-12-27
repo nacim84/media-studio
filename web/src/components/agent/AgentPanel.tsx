@@ -1,3 +1,4 @@
+import { canvasDisplayName } from '@shared/canvas-names';
 import { BRAND } from '@shared/brand';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/store/useI18n';
@@ -98,7 +99,6 @@ import { LazyStyle } from '@/components/common/LazyStyle';
 import { canvasTaskKey, CanvasContinuation, type CanvasTask } from './CanvasContinuation';
 import agentPanelCss from './agent-panel.css?inline';
 import slashSkillsCss from '../home/slash-skills.css?inline';
-
 type MentionTab = 'node' | 'entity' | 'model' | 'file';
 
 const EMPTY_SESSIONS: AgentSession[] = [];
@@ -2081,7 +2081,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               />
               {canvas && (
                 <p className="otv-composer-settings-hint" data-testid="agent-canvas-scope" title={canvas.id}>
-                  {canvas.name} · {currentMode === 'canvas-only' ? (isZh ? '仅修改画布' : 'Canvas only')
+                  {canvasDisplayName(canvas.name)} · {currentMode === 'canvas-only' ? (isZh ? '仅修改画布' : 'Canvas only')
                     : currentMode === 'plan' ? (isZh ? '仅做规划' : 'Plan only')
                     : choices.executionScope === 'all' ? (isZh ? '可运行整图' : 'Whole canvas')
                     : choices.executionScope === 'selected' ? (isZh ? '仅运行选中节点' : 'Selected nodes only')

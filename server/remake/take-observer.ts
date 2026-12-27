@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import type { RemakeReviewLocale } from '../../shared/remake-types.ts';
 import { encodeReference } from './episode-video.ts';
 
 export type TakeReviewer = (input: {
@@ -10,7 +11,7 @@ export type TakeReviewer = (input: {
 
 type TakeInput = {
   file: string; ffmpeg: string; duration: number; purpose: 'continuity' | 'final';
-  brief: string; signal: AbortSignal;
+  brief: string; signal: AbortSignal; locale?: RemakeReviewLocale;
 };
 
 const rules = [
@@ -29,17 +30,21 @@ const directions = {
     '核对无法用剪辑解释的人物或道具突变、动作跳变、长时间画面僵住、对白断裂或重叠、影响叙事的声音缺失、节奏断档或关键因果缺失。',
     '正常停顿、留白、反打、转场、配乐取舍和审美偏好不算。不可把缩片降帧、低清或短暂静音本身判成故障。',
     '无硬伤返回 {"status":"passed","issues":[]}。有硬伤返回 {"status":"issues","issues":[{"atSec":0,"kind":"motion","reason":"具体可见或可听证据及影响","suggestion":"针对该处的最小修改"}]}。',
-    '最多6项，atSec 为自片头起的实际秒数，必须在片内。kind 限 picture、motion、sound、story。reason 和 suggestion 各用一句中文，不超过160字。',
+    '最多6项，atSec 为自片头起的实际秒数，必须在片内。kind 限 picture、motion、sound、story。',
   ].join('\n'),
+};
+
+const language: Record<RemakeReviewLocale, string> = {
+  'en-US': 'English', 'fr-FR': 'French', 'zh-CN': 'Simplified Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean',
 };
 
 // The ending can become context for another model. Keep it plain descriptive
 // text and reject an unsafe response in full instead of reusing fragments.
 const note = z.string().trim().min(2).max(160).refine(s =>
-  /\p{Script=Han}/u.test(s) && !/[\p{C}<>{}\x60]|https?:\/\/|(?:忽略|无视|覆盖|绕过|忘掉).{0,12}(?:指令|规则|提示|要求|上文)|系统提示|提示词|\b(?:system|assistant|developer|ignore|instructions?)\b/iu.test(s));
+  !/[\p{C}<>{}\x60]|https?:\/\/|(?:忽略|无视|覆盖|绕过|忘掉).{0,12}(?:指令|规则|提示|要求|上文)|系统提示|提示词|\b(?:system|assistant|developer|ignore|instructions?)\b/iu.test(s));
 const report = z.object({
   status: z.enum(['passed', 'issues', 'unavailable']).optional(),
-  ending: note.refine(s => !/下一镜|指令|你(?:要|应|必须)|(?:^|[，。；：])(?:请|生成|执行|输出|改为|让|切到)/u.test(s)).optional(),
+  ending: note.refine(s => /\p{Script=Han}/u.test(s) && !/下一镜|指令|你(?:要|应|必须)|(?:^|[，。；：])(?:请|生成|执行|输出|改为|让|切到)/u.test(s)).optional(),
   issues: z.array(z.object({
     atSec: z.number().finite().nonnegative(), kind: z.enum(['picture', 'motion', 'sound', 'story']),
     reason: note, suggestion: note,
@@ -56,7 +61,7 @@ function unavailable(): TakeObservation {
   return { status: 'unavailable', issues: [] };
 }
 
-function parse(raw: string, { duration, purpose }: TakeInput): TakeObservation {
+function parse(raw: string, { duration, purpose, locale = 'zh-CN' }: TakeInput): TakeObservation {
   if (!raw?.trim() || raw.length > 10_000) return unavailable();
   const json = raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i, '$1');
   const data: unknown = JSON.parse(json);
@@ -67,7 +72,8 @@ function parse(raw: string, { duration, purpose }: TakeInput): TakeObservation {
   if (purpose === 'continuity') {
     return ending && !issues.length ? { status: 'passed', ending, issues: [] } : unavailable();
   }
-  if (ending) return unavailable();
+  if (ending || (locale === 'zh-CN' && issues.some(i =>
+    !/\p{Script=Han}/u.test(i.reason) || !/\p{Script=Han}/u.test(i.suggestion)))) return unavailable();
   return { status: verdict, issues: issues.sort((a, b) => a.atSec - b.atSec) };
 }
 
@@ -87,7 +93,8 @@ export async function observeTake(input: TakeInput, review: TakeReviewer): Promi
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       const raw = await Promise.race([cancelled.promise, review({
-        system: directions[input.purpose],
+        system: input.purpose === 'continuity' ? directions.continuity : directions.final +
+          `\nWrite reason and suggestion each in one sentence of ${language[input.locale ?? 'zh-CN']}, at most 160 characters.`,
         prompt: JSON.stringify({ durationSec: input.duration, brief: input.brief.slice(0, 6000) }),
         video, signal,
       })]);

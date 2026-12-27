@@ -665,7 +665,7 @@ describe('NodeParamDock popover positioning & dismissal regressions (OPEND-7065,
           },
         }],
       });
-      await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+      await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=fr`);
       await page.locator('.react-flow__node').click({ offset: { x: 50, y: 22 } });
       // The counter can mount before the rich text editor restores the saved prompt.
       await page.waitForFunction(() => {

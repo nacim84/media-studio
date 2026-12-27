@@ -7,6 +7,8 @@ import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs'
 import type { AdaptProductionSettings, ModelDescriptor } from '@shared/types';
 import { adaptationModels, preferredAdaptImageModel, recommendProductionVideo, supportsDirectVideo } from '@shared/adapt-production';
 import { durationLabel, shootingDurations, supportsTimedTakes } from '@shared/adapt-timing';
+import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace';
+import { useI18n } from '../../store/useI18n';
 import { useAppStore } from '../../store/useAppStore';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { reviewNotice, reviewOptions } from './film-review';
@@ -47,18 +49,18 @@ export function productionDefaults(list: Catalog, recommendation?: string): Adap
   };
 }
 
-export function modelOption(m: ModelDescriptor) {
-  const price = m.priceLabel && !['OpenDesign Cloud', 'TBD'].includes(m.priceLabel) ? m.priceLabel : '价格未知';
-  const duration = m.modality === 'video' && durationLabel(shootingDurations(m));
-  const label = [m.displayName, requiresDirect(m) && '仅文生视频', duration, m.modality === 'video' && m.supportsAudioOutput && '支持原声', price]
+export function modelOption(m: ModelDescriptor, copy: RemakeWorkspaceCopy) {
+  const price = m.priceLabel && !['OpenDesign Cloud', 'TBD'].includes(m.priceLabel) ? m.priceLabel : copy.unknownPrice;
+  const duration = m.modality === 'video' && durationLabel(shootingDurations(m), copy.durationUnit);
+  const label = [m.displayName, requiresDirect(m) && copy.textToVideoOnly, duration, m.modality === 'video' && m.supportsAudioOutput && copy.nativeAudioSupported, price]
     .filter(Boolean).join(' · ');
   return { value: m.id, shortLabel: m.displayName, label };
 }
 
 const AUTO = '__adapt_auto__';
-function autoOption(model?: ModelDescriptor) {
-  return { value: AUTO, label: model ? '智能推荐 · ' + model.displayName : '暂无匹配的推荐模型',
-    shortLabel: '智能推荐', disabled: !model };
+function autoOption(copy: RemakeWorkspaceCopy, model?: ModelDescriptor) {
+  return { value: AUTO, label: model ? copy.autoPrefix + model.displayName : copy.noMatchingRecommendation,
+    shortLabel: copy.auto, disabled: !model };
 }
 
 export function ScriptVideoModel({ models, defaultId, value, busy, onChange }: {
@@ -68,11 +70,12 @@ export function ScriptVideoModel({ models, defaultId, value, busy, onChange }: {
   busy: boolean;
   onChange: (id?: string) => void;
 }) {
+  const copy = useI18n().remakeWorkspace;
   return (
     <SelectDropdown size="sm" placement="top-start" searchableModel={{ defaultId: AUTO, historyKey: 'adapt-videoModel' }}
-      ariaLabel="视频模型" testId="adapt-source-video-model" value={value ?? AUTO}
-      disabled={busy || !models.length} placeholder={models.length ? '请重新选择模型' : '暂无可用模型'}
-      options={[autoOption(models.find(m => m.id === defaultId)), ...models.map(modelOption)]}
+      ariaLabel={copy.videoModel} testId="adapt-source-video-model" value={value ?? AUTO}
+      disabled={busy || !models.length} placeholder={models.length ? copy.chooseAModelAgain : copy.noModelsAvailable}
+      options={[autoOption(copy, models.find(m => m.id === defaultId)), ...models.map(m => modelOption(m, copy))]}
       onValueChange={id => onChange(id === AUTO ? undefined : id)} />
   );
 }
@@ -96,6 +99,7 @@ export function ProductionSettings({ list, value, onChange, locked, sourceLocked
   liveCast?: boolean;
 }) {
   const portal = use(PortalContainer);
+  const copy = useI18n().remakeWorkspace;
   const direct = Boolean(value.directVideo);
   const native = value.audioSyncMode === 'native';
   const video = list.videoModel.find(m => m.id === value.videoModel);
@@ -122,15 +126,15 @@ export function ProductionSettings({ list, value, onChange, locked, sourceLocked
       <SelectDropdown size="sm" searchableModel={{ defaultId: key === 'videoModel' ? AUTO : defaults[key], historyKey: 'adapt-' + key }} ariaLabel={title}
         testId={`adapt-${stage}-${key.replace('Model', '')}-model`}
         value={key === 'videoModel' && showAuto ? autoValue : value[key]} disabled={busy || !list[key].length}
-        placeholder={key === 'videoModel' && showAuto ? video.displayName : '暂无可用模型'}
-        options={[...(key === 'videoModel' ? [autoOption(recommended)] : []), ...list[key].map(m => {
-          const option = modelOption(m);
+        placeholder={key === 'videoModel' && showAuto ? video.displayName : copy.noModelsAvailable}
+        options={[...(key === 'videoModel' ? [autoOption(copy, recommended)] : []), ...list[key].map(m => {
+          const option = modelOption(m, copy);
           if (key !== 'videoModel') return option;
           const replan = needsReplan(m);
           const excludedModel = isExcluded(m.id);
           return {
             ...option,
-            label: excludedModel ? '套餐不含 · ' + option.label : replan ? '需重排 · ' + option.label : option.label,
+            label: excludedModel ? copy.notInPlanPrefix + option.label : replan ? copy.replanPrefix + option.label : option.label,
             disabled: isModelIneligible(m),
           };
         })]}
@@ -153,74 +157,74 @@ export function ProductionSettings({ list, value, onChange, locked, sourceLocked
     <Popover>
       <PopoverTrigger render={
         <Button type="button" size="md" variant="ghost" disabled={busy} icon={<SlidersHorizontal size={14} />}
-          data-testid={`adapt-${stage}-settings-btn`} aria-label="模型与声音设置">
-          {showAuto && '智能推荐 · '}{video?.displayName || '模型设置'}{currentIneligible && '（需更换）'}{direct && ' · 文生视频'} · {native ? '原声' : '配音'}{value.burnSubtitles ? ' · 硬字幕' : ''}
+          data-testid={`adapt-${stage}-settings-btn`} aria-label={copy.modelsAndAudioSettings}>
+          {showAuto && copy.autoPrefix}{video?.displayName || copy.modelSettings}{currentIneligible && copy.replaceModelSuffix}{direct && copy.textToVideoSuffix} · {native ? copy.nativeAudio : copy.dubbing}{value.burnSubtitles ? copy.burnedInSubtitles : ''}
         </Button>
       } />
       <PopoverContent container={portal} placement={stage === 'draft' ? 'top-start' : 'bottom-end'} arrow={false}
         sideOffset={8} positionerClassName="otv-od-positioner" className="otv-popover adp-production-settings">
         {(direct || (!sourceLocked && supportsDirectVideo(video))) && (
           <div className="adp-setting-line">
-            <span>画面</span>
+            <span>{copy.visuals}</span>
             <Tabs variant="pill" size="sm" value={direct ? 'direct' : 'frames'}
               onValueChange={v => onChange({ ...value, directVideo: v === 'direct' })}>
-              <TabsList aria-label="画面来源"><TabsIndicator />
-                <TabsTrigger value="frames" disabled={busy || sourceLocked || requiresDirect(video)}>首帧生视频</TabsTrigger>
-                <TabsTrigger value="direct" disabled={busy || sourceLocked || !supportsDirectVideo(video)}>文生视频</TabsTrigger>
+              <TabsList aria-label={copy.visualSource}><TabsIndicator />
+                <TabsTrigger value="frames" disabled={busy || sourceLocked || requiresDirect(video)}>{copy.firstFrameToVideo}</TabsTrigger>
+                <TabsTrigger value="direct" disabled={busy || sourceLocked || !supportsDirectVideo(video)}>{copy.textToVideo}</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
         )}
-        {!direct && field('imageModel', '生图模型')}
-        {field('videoModel', '视频模型')}
-        <p className="adp-note">{!video ? '原模型不可用，请重新选择。' :
+        {!direct && field('imageModel', copy.imageModel)}
+        {field('videoModel', copy.videoModel)}
+        <p className="adp-note">{!video ? copy.previousModelUnavailable :
           currentIneligible
-            ? (currentExcluded ? `当前套餐不含 ${video.displayName}` : `${video.displayName} 不适用于当前拍摄设置`) +
-              (recommended ? `，可切换至「智能推荐 · ${recommended.displayName}」或其他可用模型。已完成镜头保留。` : '，请重新选择可用模型。已完成镜头保留。')
-            : (showAuto ? '智能推荐 · ' : '指定模型 · ') + video.displayName + '。已完成镜头保留，后续拍摄不自动换模型。'}</p>
+            ? (currentExcluded ? copy.yourCurrentPlanDoesNotInclude(video.displayName) : copy.doesNotMatchTheseShootingSettings(video.displayName)) +
+              (recommended ? copy.switchToAutoOrAnotherAvailable(recommended.displayName) : copy.chooseAnAvailableModelCompletedShots)
+            : (showAuto ? copy.autoPrefix : copy.selectedModel) + video.displayName + copy.completedShotsWillBeKeptThe}</p>
         <div className="adp-setting-line">
-          <span>声音</span>
+          <span>{copy.audio}</span>
           <Tabs variant="pill" size="sm" value={value.audioSyncMode}
             onValueChange={v => onChange({ ...value, audioSyncMode: v === 'native' ? 'native' : 'tts' })}>
-            <TabsList aria-label="声音模式"><TabsIndicator />
-              <TabsTrigger value="native" disabled={busy || locked || !video?.supportsAudioOutput}>原生音画</TabsTrigger>
-              <TabsTrigger value="tts" disabled={busy || locked || !!sceneDurations}>独立配音</TabsTrigger>
+            <TabsList aria-label={copy.audioMode}><TabsIndicator />
+              <TabsTrigger value="native" disabled={busy || locked || !video?.supportsAudioOutput}>{copy.nativeAudioAndVideo}</TabsTrigger>
+              <TabsTrigger value="tts" disabled={busy || locked || !!sceneDurations}>{copy.separateDubbing}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
-        {!native && field('audioModel', '配音模型')}
+        {!native && field('audioModel', copy.dubbingModel)}
         <div className="adp-setting-line">
-          <span>画面字幕</span>
+          <span>{copy.subtitles}</span>
           <Tabs variant="pill" size="sm" value={value.burnSubtitles ? 'on' : 'off'}
             onValueChange={v => onChange({ ...value, burnSubtitles: v === 'on' })}>
-            <TabsList aria-label="画面字幕"><TabsIndicator />
-              <TabsTrigger value="on" disabled={busy}>烧录硬字幕</TabsTrigger>
-              <TabsTrigger value="off" disabled={busy}>关闭</TabsTrigger>
+            <TabsList aria-label={copy.subtitles}><TabsIndicator />
+              <TabsTrigger value="on" disabled={busy}>{copy.burnInSubtitles}</TabsTrigger>
+              <TabsTrigger value="off" disabled={busy}>{copy.off}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
         <div className="adp-setting-line">
-          <span>成片审片</span>
+          <span>{copy.filmReview}</span>
           <Tabs variant="pill" size="sm" value={!value.autoFilmReview ? 'off' : value.autoRetake ? 'retake' : 'review'}
             onValueChange={v => onChange({ ...value, ...reviewOptions(v) })}>
-            <TabsList aria-label="自动审片"><TabsIndicator />
-              <TabsTrigger value="off" disabled={busy}>关闭</TabsTrigger>
-              <TabsTrigger value="review" disabled={busy}>仅审片</TabsTrigger>
-              <TabsTrigger value="retake" disabled={busy}>审片并补拍</TabsTrigger>
+            <TabsList aria-label={copy.automaticFilmReview}><TabsIndicator />
+              <TabsTrigger value="off" disabled={busy}>{copy.off}</TabsTrigger>
+              <TabsTrigger value="review" disabled={busy}>{copy.reviewOnly}</TabsTrigger>
+              <TabsTrigger value="retake" disabled={busy}>{copy.reviewAndReshoot}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
         <p className="adp-note">
-          {reviewNotice(value)}
-          {sceneDurations ? `最长一段 ${Math.max(...sceneDurations)} 秒。连续表演需使用原声，时长不匹配可另存重排。` :
-            locked ? '已有视频或配音，切换声音模式需回到上一步重新开拍。' :
-            !video?.supportsAudioOutput ? '该模型没有原声能力标记，将使用独立配音。' :
-            native ? '视频模型直接说出台词，实际口型和音色以试拍为准。' : '独立生成配音，合成时关闭视频原声。'}
-          {stage === 'prod' ? '模型用于待拍和重拍，字幕在下次合成时生效。' : ''}
+          {reviewNotice(value, copy)}
+          {sceneDurations ? copy.longestSegmentSContinuousPerformancesRequire(Math.max(...sceneDurations)) :
+            locked ? copy.thisVersionAlreadyHasVideoOr :
+            !video?.supportsAudioOutput ? copy.thisModelDoesNotAdvertiseNative :
+            native ? copy.theVideoModelSpeaksTheLines : copy.dubbingIsGeneratedSeparatelyOriginalVideo}
+          {stage === 'prod' ? copy.theModelAppliesToNewShots : ''}
         </p>
         {onOpenDraft && list.videoModel.some(needsReplan) && (
           <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onOpenDraft}
-            data-testid="adapt-back-to-replan">回到剧本换模型重排</Button>
+            data-testid="adapt-back-to-replan">{copy.returnToScriptToChangeModel}</Button>
         )}
       </PopoverContent>
     </Popover>

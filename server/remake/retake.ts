@@ -1,3 +1,4 @@
+import type { RemakeReviewLocale } from '../../shared/remake-types.ts';
 import { GenerationTrace } from '../generation-tracking.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -20,6 +21,7 @@ interface RetakeOptions {
   selected: Set<string>;
   key: string;
   signal: AbortSignal;
+  reviewLocale?: RemakeReviewLocale;
   check: () => Promise<void>;
   report: (message: string) => void;
   asRef: (asset: AssetItem) => AssetRef;
@@ -169,7 +171,7 @@ export async function repairOnce(opts: RetakeOptions): Promise<CanvasNode[] | un
     }
     const reviewVideo: NonNullable<ProviderGatewayLike['reviewVideo']> = input =>
       providers.reviewVideo!({ ...input, checkAccount: check });
-    const checked = await reviewFilm(timeline, stitched.outputPath, stitched.durationSec, reviewVideo, signal);
+    const checked = await reviewFilm(timeline, stitched.outputPath, stitched.durationSec, reviewVideo, signal, opts.reviewLocale);
     if (checked.status !== 'passed') return keep('kept');
     await check();
     const replacement = asRef(await store.saveAssetBuffer(project.id, {

@@ -1,3 +1,6 @@
+import type { UiLocale } from './ui-preferences.ts';
+
+export type RemakeReviewLocale = Exclude<UiLocale, 'system'>;
 export type RemakeMode = 'swap_actor' | 'rewrite_story';
 
 export type RemakeCastSource = 'upload' | 'generated' | 'library';

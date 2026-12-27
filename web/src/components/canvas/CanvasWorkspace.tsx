@@ -1,3 +1,4 @@
+import { materialPresetName } from '@shared/material-presets';
 import { useScopedTimeout } from '../common/useScopedTimeout';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1362,6 +1363,7 @@ const CanvasInner: React.FC = () => {
       if (rawPreset) {
         try {
           const preset = JSON.parse(rawPreset) as MaterialPreset;
+          const presetName = materialPresetName(preset, isZh);
           const targetType: NodeType = preset.category === 'character' ? 'image' : 'text';
           const position = computeDropPositions(flowPos, 1)[0];
           addNode(targetType, {
@@ -1369,10 +1371,8 @@ const CanvasInner: React.FC = () => {
             data: {
               label:
                 preset.category === 'character'
-                  ? `${isZh ? '角色' : 'Character'}: ${preset.name}`
-                  : isZh
-                    ? preset.name
-                    : preset.nameEn,
+                  ? `${isZh ? '角色' : 'Character'}: ${presetName}`
+                  : presetName,
               prompt: preset.promptSnippet,
               ...(targetType === 'text' ? { outputText: preset.promptSnippet, status: 'completed' } : {}),
               aspectRatio: preset.aspectHint ?? '9:16',

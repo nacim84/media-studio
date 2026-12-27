@@ -1,23 +1,25 @@
+import { zhRemakeWorkspace } from '../../i18n/remake-workspace-zh.ts';
+import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace.ts';
 import { ApiError } from '../../api/job-poll.ts';
 
-export function portraitError(error: unknown): string {
+export function portraitError(error: unknown, copy: RemakeWorkspaceCopy = zhRemakeWorkspace): string {
   if (error instanceof TypeError || (error instanceof ApiError && error.status === 0)) {
-    return '网络中断，结果暂时未知。请先查看角色库，避免重复生成。';
+    return copy.requestRetryUnknown;
   }
   if (error instanceof ApiError) {
     const code = (error.body as { code?: string } | null)?.code ?? '';
     const message = error.message.trim();
     // Only display the portrait route's localized errors. Older servers and
     // gateways can return English diagnostics, upstream bodies or credentials.
-    if (/^PORTRAIT_[A-Z_]+$/.test(code) && message.length <= 240 && /\p{Script=Han}/u.test(message) &&
+    if (copy === zhRemakeWorkspace && /^PORTRAIT_[A-Z_]+$/.test(code) && message.length <= 240 && /\p{Script=Han}/u.test(message) &&
         !/[\r\n{}<>]|https?:|Bearer\s|sk-|api[_ -]?key|HTTP\b|provider_error|request_id/i.test(message)) {
       return message;
     }
-    if (code === 'INVALID_MEDIA') return '返回的图片无法读取，请换个模型或上传参考图。';
-    if (error.status === 429) return '生图请求过于频繁，请稍后重试。';
-    if (error.status === 401) return '登录已失效，请重新登录后重试。';
+    if (code === 'INVALID_MEDIA') return copy.portraitUnreadable;
+    if (error.status === 429) return copy.portraitRateLimited;
+    if (error.status === 401) return copy.portraitSignIn;
   }
-  return '未收到可用的定妆照，请检查生图模型或上传参考图。';
+  return copy.portraitUnavailable;
 }
 
 // The same synchronous lock covers single clicks and batches. Leaving a draft

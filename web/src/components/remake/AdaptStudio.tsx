@@ -31,7 +31,6 @@ import { useStore } from 'zustand';
 import { useNavigate } from 'react-router';
 import type {
   AdaptAnalysis,
-  AdaptBeatStage,
   AdaptCharacter,
   AdaptDraft,
   AdaptRelationship,
@@ -68,7 +67,7 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { AdaptProductionStage } from './AdaptProductionStage';
 import { portraitError, runPortraitQueue } from './cast-portraits';
 import { ElapsedTime, sourceClock } from './ElapsedTime';
-import { directVideoNotice, reviewNotice } from './film-review';
+import { reviewNotice } from './film-review';
 import {
   fitsScene, modelOption, ProductionSettings, productionDefaults, requiresDirect, ScriptVideoModel, useProductionModels,
 } from './ProductionSettings';
@@ -92,36 +91,6 @@ const POSTER_STILLS = [
 const ACTIVE_SESSION_KEY = 'opentv_adapt_active_id';
 const HASH_MAX_BYTES = 150 * 1024 * 1024;
 const LOOKUP_DEBOUNCE_MS = 450;
-
-const reviewReason = {
-  truncated: '复核结果被截断',
-  timeout: '自动复核超时',
-  malformed: '自动复核结果无法读取',
-  provider: '复核服务暂不可用',
-};
-
-const STAGE_LABEL: Record<AdaptBeatStage, string> = {
-  hook: '黄金钩子',
-  setup: '建立局势',
-  escalation: '矛盾升级',
-  twist: '高能反转',
-  climax: '情绪爆发',
-  cliffhanger: '悬念收尾',
-  resolution: '故事收束',
-};
-
-const RUN_STAGE_LABEL: Record<AdaptRunSummary['stage'], string> = {
-  drafted: '剧本草稿',
-  ready: '已开拍',
-};
-
-const DIRECTION_TAGS = [
-  '豪门真假千金反转',
-  '校园奇幻时间循环',
-  '末世庇护所信任博弈',
-  '悬疑刑侦双强破案',
-  '轻喜沙雕反套路',
-];
 
 interface BootTarget {
   id: string;
@@ -299,6 +268,7 @@ function RelationshipGraph({
   onSelectChar: (id: string | null) => void;
   characterPortraits: Map<string, string>;
 }) {
+  const copy = useI18n().remakeWorkspace;
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<{
@@ -474,9 +444,7 @@ function RelationshipGraph({
             size="sm"
             icon={<RotateCcw size={12} aria-hidden="true" />}
             onClick={() => setOverrides({})}
-          >
-            重置布局
-          </Button>
+          >{copy.resetLayout}</Button>
         </div>
       )}
 
@@ -485,7 +453,7 @@ function RelationshipGraph({
         className="adp-graph-svg"
         viewBox={`0 0 ${GRAPH_W} ${graphH}`}
         role="group"
-        aria-label="人物关系图"
+        aria-label={copy.characterRelationshipGraph}
         data-dragging={draggingId !== null}
       >
         <defs>
@@ -557,7 +525,7 @@ function RelationshipGraph({
               data-dimmed={Boolean(focus) && !active}
               role="button"
               tabIndex={0}
-              aria-label={`${nameOf(edge.rel.from)} 对 ${nameOf(edge.rel.to)}：${edge.rel.label}`}
+              aria-label={copy.characterRelationship(nameOf(edge.rel.from), nameOf(edge.rel.to), edge.rel.label)}
               aria-pressed={selectedRelIdx === edge.index}
               onPointerEnter={() => setHoveredRelIdx(edge.index)}
               onPointerLeave={() => setHoveredRelIdx(null)}
@@ -685,21 +653,21 @@ function RelationshipGraph({
             </div>
             <dl className="adp-inspector-facts">
               <div>
-                <dt>外貌</dt>
+                <dt>{copy.appearance}</dt>
                 <dd title={focusChar.appearance}>{focusChar.appearance}</dd>
               </div>
               <div>
-                <dt>动机</dt>
+                <dt>{copy.motivation}</dt>
                 <dd title={focusChar.motivation}>{focusChar.motivation}</dd>
               </div>
               <div>
-                <dt>弧光</dt>
+                <dt>{copy.characterArc}</dt>
                 <dd title={focusChar.arc}>{focusChar.arc}</dd>
               </div>
             </dl>
           </>
         ) : (
-          <p className="adp-inspector-hint">点击人物或关系线查看详情，拖动卡片可以调整布局。</p>
+          <p className="adp-inspector-hint">{copy.selectACharacterOrConnectionFor}</p>
         )}
       </div>
     </div>
@@ -724,6 +692,7 @@ function StoryTensionCurve({
   activeShotIdx: number | null;
   onSelectShot: (idx: number) => void;
 }) {
+  const copy = useI18n().remakeWorkspace;
   const uid = useId().replace(/:/g, '');
   const { points, lineD, areaD, columnW } = useMemo(() => {
     const padX = 48;
@@ -749,7 +718,7 @@ function StoryTensionCurve({
   }, [shots]);
 
   return (
-    <svg className="adp-curve" viewBox={`0 0 ${CURVE_W} ${CURVE_H}`} role="group" aria-label="情绪张力曲线">
+    <svg className="adp-curve" viewBox={`0 0 ${CURVE_W} ${CURVE_H}`} role="group" aria-label={copy.dramaticTensionCurve}>
       <defs>
         <linearGradient id={`${uid}-wash`} x1="0" y1="0" x2="0" y2="1">
           <stop className="adp-curve-wash-top" offset="0%" />
@@ -788,7 +757,7 @@ function StoryTensionCurve({
             <circle className="adp-curve-dot" cx={pt.x} cy={pt.y} r={active ? 5 : 3.5} />
             {pt.shot.stage && (
               <text className="adp-curve-stage" x={pt.x} y={pt.y - 14} textAnchor="middle">
-                {STAGE_LABEL[pt.shot.stage]}
+                {copy.beatStage[pt.shot.stage]}
               </text>
             )}
             <text className="adp-curve-index" x={pt.x} y={CURVE_BASE + 22} textAnchor="middle">
@@ -817,7 +786,7 @@ function BreakdownPanel({ label, children }: { label: string; children: React.Re
 
 export function AdaptStudio() {
   const navigate = useNavigate();
-  const { app, home, remake: { studio: t } } = useI18n();
+  const { app, home, remakeWorkspace: copy, remake: { studio: t } } = useI18n();
   const locale = useAppStore(s => s.locale);
   const isZh = locale === 'zh-CN';
   const steps = [t.breakdown, t.cast, t.shoot];
@@ -1343,9 +1312,9 @@ export function AdaptStudio() {
       ]);
       setUseCustomOnly(false);
       setSelectedSugId(suggestions[0]?.id ?? '');
-      pushToast('已为你换上一批全新的 3 套改编方向', 'success');
+      pushToast(copy.threeNewAdaptationIdeasAreReady, 'success');
     } catch (err) {
-      setDraftError(remakeErrorMessage(err, '换一批建议失败，请稍后重试。'));
+      setDraftError(remakeErrorMessage(err, copy.couldNotRefreshTheIdeasTry));
     } finally {
       setRegeneratingSuggestions(false);
     }
@@ -1354,7 +1323,7 @@ export function AdaptStudio() {
   const handleDraftScript = async () => {
     if (!analysis || drafting || !scriptVideo) return;
     if (useCustomOnly && !customDirection.trim()) {
-      setDraftError('你选择了「自己写改编方向」，请先写下你的改编故事或题材方向。');
+      setDraftError(copy.writeAStoryOrChooseA);
       return;
     }
     setDrafting(true);
@@ -1386,12 +1355,12 @@ export function AdaptStudio() {
       refreshRuns(analysis.id);
       pushToast(
         runs.length > 0
-          ? `已另存为新的改编版「${result.adaptedTitle}」，之前的 ${runs.length} 个改编版原样保留`
-          : `已生成 ${result.characters.length} 个角色槽位与 ${result.shots.length} 镜改编剧本，可先定妆再开拍`,
+          ? copy.savedANewAdaptationThePrevious(result.adaptedTitle, runs.length)
+          : copy.draftedShotsAndCharacterSlotsYou(result.characters.length, result.shots.length),
         'success',
       );
     } catch (err) {
-      setDraftError(remakeErrorMessage(err, '生成改编剧本草案失败，请重试。'));
+      setDraftError(remakeErrorMessage(err, copy.couldNotDraftTheAdaptationScript));
     } finally {
       setDrafting(false);
     }
@@ -1420,12 +1389,12 @@ export function AdaptStudio() {
       const nextNum = prev.characters.length + 1;
       const newChar: AdaptedCharacterSpec = {
         id: `c${Date.now().toString(36).slice(-4)}`,
-        name: `新增角色 ${nextNum}`,
-        role: '关键配角',
-        sourceCharacterName: '新增角色',
-        description: '推动关键反转的新人物',
+        name: copy.newCharacter(nextNum),
+        role: copy.keySupportingCharacter,
+        sourceCharacterName: copy.newCharacter2,
+        description: copy.aNewCharacterWhoDrivesThe,
         visualPrompt: `Cinematic portrait of a charismatic drama supporting character, ${prev.visualStyle}, studio lighting, high detail, no text`,
-        voiceStyle: '自然有辨识度',
+        voiceStyle: copy.naturalAndDistinctive,
       };
       return { ...prev, characters: [...prev.characters, newChar] };
     });
@@ -1470,7 +1439,7 @@ export function AdaptStudio() {
     if (failed) {
       const { item: char, error, remaining } = failed;
       setPortraitErrors(prev => new Map(prev).set(char.id, {
-        name: char.name, model: castModel.displayName, message: portraitError(error), remaining,
+        name: char.name, model: castModel.displayName, message: portraitError(error, copy), remaining,
       }));
       requestAnimationFrame(() => document.getElementById('adapt-cast-error-' + char.id)?.scrollIntoView({ block: 'center' }));
     }
@@ -1482,9 +1451,9 @@ export function AdaptStudio() {
     try {
       const { photoUrl } = await remakeApi.uploadAdaptCastImage(analysis.id, file);
       updateDraftChar(charId, { photoUrl, libraryItemId: undefined });
-      pushToast('已上传角色参考图', 'success');
+      pushToast(copy.characterReferenceUploaded, 'success');
     } catch (err) {
-      pushToast(remakeErrorMessage(err, '上传角色图片失败'), 'error');
+      pushToast(remakeErrorMessage(err, copy.couldNotUploadTheCharacterImage), 'error');
     } finally {
       setUploadingCharIds((prev) => ({ ...prev, [charId]: false }));
     }
@@ -1496,7 +1465,7 @@ export function AdaptStudio() {
       photoUrl: item.imageUrl ?? undefined,
     });
     setOpenLibForCharId(null);
-    pushToast(`已为「${char.name}」绑定角色库演员「${item.name}」`, 'success');
+    pushToast(copy.assignedFromTheCastLibraryTo(char.name, item.name), 'success');
   };
 
   const updateDraftShot = (shotIndex: number, patch: Partial<AdaptedShotSpec>) => {
@@ -1540,16 +1509,16 @@ export function AdaptStudio() {
       });
       refreshRuns(analysis.id);
       if (latestDraftRef.current !== draft) {
-        pushToast('已另存重排版，可在原片下查看。当前编辑已保留。', 'info');
+        pushToast(copy.savedANewPlanUnderThe, 'info');
         return;
       }
       adoptDraft(next);
       setActiveRunId(next.runId ?? null);
       setWorkflow(null);
       setActiveShotIdx(0);
-      pushToast('已按新模型重排，原版已保留。请核对分镜后再开拍。', 'success');
+      pushToast(copy.replannedForTheNewModelAnd, 'success');
     } catch (err) {
-      setBuildError(remakeErrorMessage(err, '重排失败，已保留原稿。请重试或换用其他模型。'));
+      setBuildError(remakeErrorMessage(err, copy.couldNotReplanTheOriginalWas));
     } finally {
       setBuilding(false);
     }
@@ -1588,12 +1557,12 @@ export function AdaptStudio() {
       void refreshProjects();
       refreshRuns(analysis.id);
       pushToast(
-        production.directVideo ? '剧本已就绪，可直接按段落生成视频' :
-          `已带图搭建 ${result.nodeCount} 节点工作流（${result.lockedCastCount}/${result.characters.length} 角色已定妆锁定）`,
+        production.directVideo ? copy.scriptReadyYouCanGenerateVideo :
+          copy.builtANodeWorkflowWithImages(result.nodeCount, result.lockedCastCount, result.characters.length),
         'success',
       );
     } catch (err) {
-      setBuildError(remakeErrorMessage(err, '生成改编工作流失败，请重试。', { PORTRAIT_INPUT_REVIEW: t.editedPortraitAuto }));
+      setBuildError(remakeErrorMessage(err, copy.couldNotBuildTheAdaptationWorkflow, { PORTRAIT_INPUT_REVIEW: t.editedPortraitAuto }));
     } finally {
       setBuilding(false);
     }
@@ -1605,18 +1574,18 @@ export function AdaptStudio() {
     setBuildError(null);
     try {
       await flushPendingSave();
-      const copy = await remakeApi.duplicateAdaptRun(analysis.id, draft.runId);
-      adoptDraft(copy);
-      setActiveRunId(copy.runId ?? null);
+      const duplicate = await remakeApi.duplicateAdaptRun(analysis.id, draft.runId);
+      adoptDraft(duplicate);
+      setActiveRunId(duplicate.runId ?? null);
       setWorkflow(null);
-      setPreferences({ ...productionDefaults(catalog, copy.recommendedVideoModel),
-        videoModel: copy.recommendedVideoModel, videoModelMode: copy.videoModelMode });
+      setPreferences({ ...productionDefaults(catalog, duplicate.recommendedVideoModel),
+        videoModel: duplicate.recommendedVideoModel, videoModelMode: duplicate.videoModelMode });
       setActiveShotIdx(0);
       setActiveStep(2);
       refreshRuns(analysis.id);
-      pushToast('已复制为新的改编版，定妆照和剧本都带过来了，已开拍的那一版不受影响', 'success');
+      pushToast(copy.copiedTheScriptAndCharacterLooks, 'success');
     } catch (err) {
-      pushToast(remakeErrorMessage(err, '复制改编版失败，请重试。'), 'error');
+      pushToast(remakeErrorMessage(err, copy.couldNotDuplicateTheAdaptationTry), 'error');
     } finally {
       setDuplicating(false);
     }
@@ -1627,10 +1596,10 @@ export function AdaptStudio() {
     try {
       await navigator.clipboard.writeText(workflow.agentBrief);
       setCopiedBrief(true);
-      pushToast('已复制 Agent 导演指令，进画布发给右侧 Agent 即可接管跑片', 'success');
+      pushToast(copy.directorInstructionsCopiedSendThemTo, 'success');
       window.setTimeout(() => setCopiedBrief(false), 2000);
     } catch {
-      pushToast('复制失败，请手动复制', 'warning');
+      pushToast(copy.couldNotCopyCopyTheText, 'warning');
     }
   };
 
@@ -2032,20 +2001,20 @@ export function AdaptStudio() {
   const timings = draft?.shots.map(shot => planShotTiming(shot, replan ? undefined : draftVideo)) ?? [];
   const draftRuntime = runtimeSec(timings);
   const portraitRisk = editedPortraitRisk(production.videoModel, liveCast, production.directVideo);
-  const limitWarning = portraitRisk && production.videoModelMode === 'auto' ? t.editedPortraitAuto : !draftVideo ? '原视频模型当前不可用，请在「模型与声音设置」更换模型。' :
-    !production.directVideo && requiresDirect(draftVideo) ? '定妆后需首帧生视频，请更换支持首帧的视频模型。' :
+  const limitWarning = portraitRisk && production.videoModelMode === 'auto' ? t.editedPortraitAuto : !draftVideo ? copy.thePreviousVideoModelIsUnavailable :
+    !production.directVideo && requiresDirect(draftVideo) ? copy.chooseAModelThatSupportsFirst :
     sceneDurations && !fitsScene(draftVideo, sceneDurations)
-      ? (replan ? '' : '请在「模型与声音设置」选择支持原声及本剧本时长的视频模型。')
-      : episodeLimitWarning(draftRuntime);
+      ? (replan ? '' : copy.chooseAVideoModelInModels)
+      : episodeLimitWarning(draftRuntime, copy.episodeTooLong);
   const evidence = analysis.evidence;
   const portraitModelPicker = (char?: AdaptedCharacterSpec) => (
     <SelectDropdown size="sm" className="adp-cast-model"
       searchableModel={{ defaultId: defaults.imageModel, historyKey: 'adapt-imageModel' }}
-      ariaLabel={char ? `为${char.name}更换生图模型` : '定妆模型'}
+      ariaLabel={char ? copy.changeTheImageModelFor(char.name) : copy.characterLookModel}
       testId={char ? 'adapt-cast-change-' + char.id : 'adapt-cast-model'}
       value={production.imageModel} disabled={castBusy || !castModels.length}
-      placeholder={castModels.length ? '请选择生图模型' : '暂无可用生图模型'}
-      options={castModels.map(m => char ? { ...modelOption(m), shortLabel: '换模型' } : modelOption(m))}
+      placeholder={castModels.length ? copy.chooseAnImageModel : copy.noImageModelsAvailable}
+      options={castModels.map(m => char ? { ...modelOption(m, copy), shortLabel: copy.changeModel } : modelOption(m, copy))}
       onValueChange={imageModel => {
         setPreferences({ ...chosen, imageModel });
         setBuildError(null);
@@ -2120,43 +2089,41 @@ export function AdaptStudio() {
         <BreakdownPanel label={t.breakdown}>
           <section className="adp-block">
             <div className="adp-lead">
-              <span className="adp-kicker">
-                原片拆解 · {t.kind[analysis.sourceKind]} · {analysis.aspectRatio}
+              <span className="adp-kicker">{copy.sourceBreakdown}{t.kind[analysis.sourceKind]} · {analysis.aspectRatio}
               </span>
               <h1 className="adp-lead-title">{analysis.sourceTitle}</h1>
               <p className="adp-lead-text">{analysis.logline}</p>
               {evidence && (
-                <div className="adp-note" data-testid="adapt-selection">
-                  原片 {sourceClock(evidence.sourceDurationSec)} ·
-                  {evidence.sourceDurationSec - (analysis.durationSec ?? 0) > 0.1 ? ' 分析区间 ' : ' 全片分析 '}
+                <div className="adp-note" data-testid="adapt-selection">{copy.source}{sourceClock(evidence.sourceDurationSec)} ·
+                  {evidence.sourceDurationSec - (analysis.durationSec ?? 0) > 0.1 ? copy.segmentAnalyzed : copy.fullSourceAnalysis}
                   {evidence.ranges.map(r => sourceClock(r.startSec) + '–' + sourceClock(r.endSec)).join('、')}
-                  {' · '}{evidence.audioSent ? '画面与原声' : '仅画面'}
-                  {evidence.captionCount > 0 && '及字幕'}
+                  {' · '}{evidence.audioSent ? copy.visualsAndOriginalAudio : copy.visualsOnly}
+                  {evidence.captionCount > 0 && copy.andSubtitles}
                   {evidence.audioFallback && <div>
                     {{
-                      unavailable: '当前未检测到可用的音画模型', 'no-track': '原片没有音轨',
-                      failed: '本次音画分析未成功', timeout: '音画分析超时',
-                      incomplete: '音画分析未能得到完整时间轴', truncated: '音画分析结果被截断',
+                      unavailable: copy.noAudiovisualModelAvailable, 'no-track': copy.theSourceHasNoAudioTrack,
+                      failed: copy.audiovisualAnalysisFailed, timeout: copy.audiovisualAnalysisTimedOut,
+                      incomplete: copy.audiovisualAnalysisDidNotReturnA, truncated: copy.audiovisualAnalysisOutputWasTruncated,
                     }[evidence.audioFallback]}
-                    {evidence.captionCount ? '，已依据画面和可辨字幕拆解。' : '，已依据画面拆解。'}
-                    {evidence.audioFallback !== 'no-track' && '请核对人物对白，可在改编方向里补充关键信息。'}
+                    {evidence.captionCount ? copy.theBreakdownUsesVisualsAndReadable : copy.theBreakdownUsesVisuals}
+                    {evidence.audioFallback !== 'no-track' && copy.checkTheDialogueAddAnyMissing}
                   </div>}
-                  {evidence.adaptationFocus && <div>改编建议 · {evidence.adaptationFocus}</div>}
+                  {evidence.adaptationFocus && <div>{copy.adaptationIdeas}{evidence.adaptationFocus}</div>}
                   {evidence.selectionReason && <div>{evidence.selectionReason}</div>}
                 </div>
               )}
               {!evidence && analysis.sourceKind !== 'story' && (
-                <p className="adp-note">这是旧版拆解，可能未覆盖完整原片。重新拆解可分析完整原片。</p>
+                <p className="adp-note">{copy.thisOlderBreakdownMightNotCover}</p>
               )}
             </div>
 
             <dl className="adp-formula">
               {(
                 [
-                  { label: '开场钩子', value: analysis.viralFormula.openingHook },
-                  { label: '核心冲突', value: analysis.viralFormula.coreConflict },
-                  { label: '反转高潮', value: analysis.viralFormula.turningPoint },
-                  { label: '节奏密度', value: analysis.viralFormula.pacingNote },
+                  { label: copy.openingHook2, value: analysis.viralFormula.openingHook },
+                  { label: copy.coreConflict, value: analysis.viralFormula.coreConflict },
+                  { label: copy.climacticTwist, value: analysis.viralFormula.turningPoint },
+                  { label: copy.pacing, value: analysis.viralFormula.pacingNote },
                 ] as const
               ).map((item, idx) => (
                 <div key={item.label} className="adp-formula-item">
@@ -2173,10 +2140,9 @@ export function AdaptStudio() {
           <section className="adp-block">
             <div className="adp-block-head">
               <div className="adp-heading">
-                <h2 className="adp-section-title">人物关系</h2>
+                <h2 className="adp-section-title">{copy.characterRelationships}</h2>
                 <span className="adp-note">
-                  {analysis.characters.length} 位人物 · {analysis.relationships.length} 组关系
-                </span>
+                  {copy.relationshipCounts(analysis.characters.length, analysis.relationships.length)}</span>
               </div>
             </div>
             <RelationshipGraph
@@ -2193,20 +2159,20 @@ export function AdaptStudio() {
             <section className="adp-block">
               <div className="adp-block-head">
                 <div className="adp-heading">
-                  <h2 className="adp-section-title">{evidence ? '剧情节奏' : '原片节奏'}</h2>
-                  <span className="adp-note">{analysis.beats.length} 拍{evidence && ' · 时间从分析区间起点计算'}</span>
+                  <h2 className="adp-section-title">{evidence ? copy.storyPacing : copy.sourcePacing}</h2>
+                  <span className="adp-note">{analysis.beats.length}{copy.beatCountSuffix}{evidence && copy.timesAreRelativeToTheStart}</span>
                 </div>
               </div>
               <div className="adp-beats">
                 {analysis.beats.map((b) => (
                   <article key={b.index} className="adp-beat" data-frameless={!b.frameUrl}>
                     {b.frameUrl && (
-                      <img className="adp-beat-frame" src={b.frameUrl} alt={`第 ${b.index} 拍画面`} loading="lazy" />
+                      <img className="adp-beat-frame" src={b.frameUrl} alt={copy.frameForBeat(b.index)} loading="lazy" />
                     )}
                     <div className="adp-beat-head">
                       <span className="adp-beat-index">{String(b.index).padStart(2, '0')}</span>
                       <span>{b.timeRange}</span>
-                      <span className="adp-beat-stage">{STAGE_LABEL[b.stage]}</span>
+                      <span className="adp-beat-stage">{copy.beatStage[b.stage]}</span>
                     </div>
                     <p className="adp-beat-summary" title={b.summary}>
                       {b.summary}
@@ -2221,14 +2187,14 @@ export function AdaptStudio() {
             <section className="adp-block" data-testid="adapt-runs">
               <div className="adp-block-head">
                 <div className="adp-heading">
-                  <h2 className="adp-section-title">本片的改编版（{runs.length}）</h2>
-                  <span className="adp-note">点开任意一版继续；再改一版不会覆盖它们</span>
+                  <h2 className="adp-section-title">{copy.adaptationsHeading(runs.length)}</h2>
+                  <span className="adp-note">{copy.openAVersionToContinueA}</span>
                 </div>
               </div>
               <div className="adp-runs">
                 {runs.map((run) => {
                   const current = run.runId === activeRunId;
-                  const title = (current && draft?.adaptedTitle) || run.adaptedTitle || '未命名改编版';
+                  const title = (current && draft?.adaptedTitle) || run.adaptedTitle || copy.untitledAdaptation;
                   const opening = loadingRunId === run.runId;
                   return (
                     <Button
@@ -2249,11 +2215,11 @@ export function AdaptStudio() {
                         </span>
                         <span className="adp-run-stage" data-stage={run.stage}>
                           {opening && <Loader2 size={10} className="adp-spin" aria-hidden="true" />}
-                          {RUN_STAGE_LABEL[run.stage]}
+                          {copy.runStage[run.stage]}
                         </span>
                       </span>
                       <span className="adp-run-meta">
-                        {[run.genreTag, `${run.shotCount} 镜`, formatRelativeTime(run.updatedAt, locale)]
+                        {[run.genreTag, copy.shots(run.shotCount), formatRelativeTime(run.updatedAt, locale)]
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
@@ -2267,8 +2233,8 @@ export function AdaptStudio() {
           <section className="adp-block">
             <div className="adp-block-head">
               <div className="adp-heading">
-                <h2 className="adp-section-title">选择改编方向</h2>
-                <span className="adp-note">挑一个灵感，或者完全按自己的想法写</span>
+                <h2 className="adp-section-title">{copy.chooseAnAdaptationDirection}</h2>
+                <span className="adp-note">{copy.pickAnIdeaOrWriteYour}</span>
               </div>
               <div className="adp-refresh">
                 <input
@@ -2279,8 +2245,8 @@ export function AdaptStudio() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleRegenerateSuggestions();
                   }}
-                  placeholder="偏好题材（可选）"
-                  aria-label="偏好题材"
+                  placeholder={copy.preferredGenreOptional}
+                  aria-label={copy.preferredGenre}
                 />
                 <Button
                   type="button"
@@ -2292,7 +2258,7 @@ export function AdaptStudio() {
                   onClick={() => void handleRegenerateSuggestions()}
                   data-testid="adapt-regenerate-btn"
                 >
-                  {regeneratingSuggestions ? '换批中…' : '换一批建议'}
+                  {regeneratingSuggestions ? copy.refreshingIdeas : copy.refreshIdeas}
                 </Button>
               </div>
             </div>
@@ -2325,7 +2291,7 @@ export function AdaptStudio() {
                         ))}
                       </ul>
                     )}
-                    <span className="adp-sug-style">画风 · {liveAction ? '真人实拍' : sug.visualStyle}</span>
+                    <span className="adp-sug-style">{copy.visualStyle}{liveAction ? copy.liveAction : sug.visualStyle}</span>
                     {isSelected && (
                       <span className="adp-check adp-sug-check">
                         <Check size={12} aria-hidden="true" />
@@ -2349,11 +2315,11 @@ export function AdaptStudio() {
                   <Check size={12} aria-hidden="true" />
                 </span>
                 <span className="adp-own-text">
-                  <span className="adp-own-title">自己写改编方向</span>
+                  <span className="adp-own-title">{copy.writeYourOwnDirection}</span>
                   <span className="adp-note">
                     {useCustomOnly
-                      ? '不采用上面的建议，只保留原片节奏骨架，完全按你写的方向生成'
-                      : '不想用上面的建议？切换到完全自定义；也可以直接在下方为已选建议补充要求'}
+                      ? copy.skipTheseSuggestionsAndAdaptFrom
+                      : copy.wantADifferentIdeaSwitchTo}
                   </span>
                 </span>
               </Button>
@@ -2361,17 +2327,17 @@ export function AdaptStudio() {
                 <textarea
                   value={customDirection}
                   onChange={(e) => setCustomDirection(e.target.value)}
-                  aria-label={useCustomOnly ? '你的改编方向' : '补充要求'}
+                  aria-label={useCustomOnly ? copy.yourAdaptationDirection : copy.additionalRequirements}
                   placeholder={
                     useCustomOnly
-                      ? '写下新故事、新身份、人物关系反转和画风要求…'
-                      : '补充要求（可选）：例如把反派改成前男友、结局留第 2 集悬念…'
+                      ? copy.describeTheNewStoryIdentitiesRelationship
+                      : copy.optionalMakeTheAntagonistAnEx
                   }
                   data-testid="adapt-direction-input"
                 />
                 {useCustomOnly && (
                   <div className="adp-chip-row">
-                    {DIRECTION_TAGS.map((tag) => (
+                    {copy.directionTags.map((tag) => (
                       <Button
                         key={tag}
                         type="button"
@@ -2380,8 +2346,8 @@ export function AdaptStudio() {
                         onClick={() =>
                           setCustomDirection((prev) =>
                             prev.trim()
-                              ? `${prev.trim()}，融入「${tag}」元素`
-                              : `改编成「${tag}」题材，按新故事安排节奏。`,
+                              ? copy.withElementsOf(prev.trim(), tag)
+                              : copy.adaptIntoWithPacingThatFits(tag),
                           )
                         }
                       >
@@ -2393,14 +2359,14 @@ export function AdaptStudio() {
               </div>
             </div>
             <div className="adp-row adp-script-model">
-              <span className="adp-option-label">视频模型</span>
+              <span className="adp-option-label">{copy.videoModel}</span>
               <ScriptVideoModel models={catalog.videoModel} value={scriptModelId}
                 defaultId={defaultId} busy={drafting} onChange={setScriptModelId} />
               <span className="adp-note">
-                {!scriptVideo ? (catalog.videoModel.length ? '所选模型不可用，请重新选择' : '请先登录或在设置中启用视频模型') :
+                {!scriptVideo ? (catalog.videoModel.length ? copy.theSelectedModelIsUnavailableChoose : copy.signInOrEnableAVideo) :
                   editedPortraitRisk(scriptVideo, liveAction, requiresDirect(scriptVideo)) ? t.editedPortraitFixed :
-                  scriptModelId ? '全剧使用所选模型，按其支持的时长分镜' :
-                    '推荐 ' + scriptVideo.displayName + '，全剧使用同一视频模型'}
+                  scriptModelId ? copy.theWholeStoryUsesTheSelected :
+                    copy.recommendedPrefix + scriptVideo.displayName + copy.theSameVideoModelIsUsed}
               </span>
             </div>
           </section>
@@ -2414,18 +2380,18 @@ export function AdaptStudio() {
           <footer className="adp-dock">
             <div className="adp-dock-options">
               <div className="adp-option">
-                <span className="adp-option-label">画风</span>
+                <span className="adp-option-label">{copy.visualStyle2}</span>
                 <Tabs variant="pill" size="sm" className="adp-tabs"
                   value={liveAction ? 'live' : 'suggested'} onValueChange={v => setLiveAction(v === 'live')}>
-                  <TabsList aria-label="改编画风">
+                  <TabsList aria-label={copy.adaptationVisualStyle}>
                     <TabsIndicator />
-                    <TabsTrigger value="live">真人实拍</TabsTrigger>
-                    <TabsTrigger value="suggested">{useCustomOnly ? '按描述' : '按方案'}</TabsTrigger>
+                    <TabsTrigger value="live">{copy.liveAction}</TabsTrigger>
+                    <TabsTrigger value="suggested">{useCustomOnly ? copy.useDescription : copy.usePlan}</TabsTrigger>
                   </TabsList>
                 </Tabs>
               </div>
               <div className="adp-option">
-                <span className="adp-option-label" title="自动按剧情、对白和视频模型分配每镜时长">分镜 · 最多 {MAX_EPISODE_SEC} 秒</span>
+                <span className="adp-option-label" title={copy.allocateShotDurationsBasedOnStory}>{copy.episodeLength(MAX_EPISODE_SEC)}</span>
                 <Tabs
                   variant="pill"
                   size="sm"
@@ -2433,19 +2399,18 @@ export function AdaptStudio() {
                   value={String(shotCount)}
                   onValueChange={(v) => setShotCount(v === 'auto' ? v : Number(v))}
                 >
-                  <TabsList aria-label="改编分镜数">
+                  <TabsList aria-label={copy.numberOfShots}>
                     <TabsIndicator />
-                    <TabsTrigger value="auto">自动</TabsTrigger>
+                    <TabsTrigger value="auto">{copy.automaticShotCount}</TabsTrigger>
                     {[6, 8, 10].map((n) => (
                       <TabsTrigger key={n} value={String(n)}>
-                        {n} 镜
-                      </TabsTrigger>
+                        {n}{copy.shotCountUnit}</TabsTrigger>
                     ))}
                   </TabsList>
                 </Tabs>
               </div>
               <div className="adp-option">
-                <span className="adp-option-label">画幅</span>
+                <span className="adp-option-label">{copy.aspectRatio}</span>
                 <Tabs
                   variant="pill"
                   size="sm"
@@ -2453,10 +2418,10 @@ export function AdaptStudio() {
                   value={aspectRatio}
                   onValueChange={(v) => setAspectRatio(v as '9:16' | '16:9')}
                 >
-                  <TabsList aria-label="画幅">
+                  <TabsList aria-label={copy.aspectRatio}>
                     <TabsIndicator />
-                    <TabsTrigger value="9:16">9:16 竖屏</TabsTrigger>
-                    <TabsTrigger value="16:9">16:9 横屏</TabsTrigger>
+                    <TabsTrigger value="9:16">{copy.portrait}</TabsTrigger>
+                    <TabsTrigger value="16:9">{copy.landscape}</TabsTrigger>
                   </TabsList>
                 </Tabs>
               </div>
@@ -2464,7 +2429,7 @@ export function AdaptStudio() {
             <div className="adp-dock-actions">
               {draft && (
                 <Button type="button" variant="ghost" size="lg" onClick={() => setActiveStep(workflow ? 3 : 2)}>
-                  {workflow ? '回到当前改编版' : '继续选角'}
+                  {workflow ? copy.returnToThisAdaptation : copy.continueCasting}
                   <ArrowRight size={14} aria-hidden="true" />
                 </Button>
               )}
@@ -2478,12 +2443,12 @@ export function AdaptStudio() {
                 data-testid="adapt-draft-btn"
               >
                 {drafting
-                  ? <>编剧与导演正在处理分镜<ElapsedTime /></>
+                  ? <>{copy.draftingTheStoryboard}<ElapsedTime /></>
                   : runs.length > 0
-                    ? '基于此原片再改一版'
+                    ? copy.createAnotherAdaptationOfThisSource
                     : useCustomOnly
-                      ? '按我的方向生成剧本与角色'
-                      : '生成剧本与角色'}
+                      ? copy.generateScriptAndCastFromMy
+                      : copy.generateScriptAndCast}
               </Button>
             </div>
           </footer>
@@ -2494,13 +2459,13 @@ export function AdaptStudio() {
       {effectiveStep === 2 && draft && (
         <div className="adp-stage">
           {!workflow && (draft.initialReview === 'invalid' || draft.initialReview === 'unavailable') && (
-            <Alert variant="neutral" description={`${draft.initialReviewReason ? reviewReason[draft.initialReviewReason] : '自动复核未完成'}，已保留初稿。开拍前请检查分镜衔接和台词时长。`} />
+            <Alert variant="neutral" description={copy.reviewFailedKeepDraft(draft.initialReviewReason ? copy.reviewReason[draft.initialReviewReason] : copy.automaticReviewDidNotFinish)} />
           )}
           {workflow && draft.runId && (
             <Alert
               variant="neutral"
               data-testid="adapt-started-hint"
-              description="这一版已经开拍。想大改剧本或换角色，可以复制一版再改：定妆照和剧本都会带过去，已开拍的这一版不受影响。"
+              description={copy.thisVersionIsAlreadyInProduction}
               action={
                 <Button
                   type="button"
@@ -2511,9 +2476,7 @@ export function AdaptStudio() {
                   disabled={castBusy}
                   onClick={() => void handleDuplicateRun()}
                   data-testid="adapt-duplicate-run-btn"
-                >
-                  复制一版再改
-                </Button>
+                >{copy.duplicateAndEdit}</Button>
               }
             />
           )}
@@ -2521,15 +2484,15 @@ export function AdaptStudio() {
           <section className="adp-block">
             <div className="adp-lead">
               <span className="adp-kicker">
-                {draft.genreTag} · {draft.aspectRatio} · {draft.shots.length} 镜 · 约 {draftRuntime}s
+                {draft.genreTag} · {draft.aspectRatio} · {draft.shots.length}{copy.approximateShotCountSuffix}{draftRuntime}s
               </span>
               <input
                 className="adp-inline adp-inline-title"
                 type="text"
                 value={draft.adaptedTitle}
                 onChange={(e) => setDraft((prev) => (prev ? { ...prev, adaptedTitle: e.target.value } : prev))}
-                placeholder="改编片名"
-                aria-label="改编片名"
+                placeholder={copy.adaptationTitle}
+                aria-label={copy.adaptationTitle}
                 data-testid="adapt-title-input"
               />
               <p className="adp-lead-text">{draft.logline}</p>
@@ -2539,10 +2502,10 @@ export function AdaptStudio() {
           <section className="adp-block">
             <div className="adp-block-head">
               <div className="adp-heading">
-                <h2 className="adp-section-title">角色定妆</h2>
+                <h2 className="adp-section-title">{copy.characterLooks}</h2>
                 <span className="adp-note">
-                  {production.directVideo ? '文生视频可直接开拍，定妆后需用首帧生视频' :
-                    `已定妆 ${lockedCastCount} / ${draft.characters.length}`}
+                  {production.directVideo ? copy.textToVideoCanStartNow :
+                    copy.characterLooksSet(lockedCastCount, draft.characters.length)}
                 </span>
               </div>
               <div className="adp-row">
@@ -2553,9 +2516,7 @@ export function AdaptStudio() {
                   icon={<Plus size={14} aria-hidden="true" />}
                   disabled={castBusy}
                   onClick={handleAddCharacter}
-                >
-                  新增角色
-                </Button>
+                >{copy.newCharacter2}</Button>
                 {portraitModelPicker()}
                 <Button
                   type="button"
@@ -2566,13 +2527,13 @@ export function AdaptStudio() {
                   disabled={castBusy || !castModel || lockedCastCount === draft.characters.length}
                   onClick={() => void generatePortraits()}
                 >
-                  {activePortrait?.progress ? '正在定妆 ' + activePortrait.progress : '一键定妆'}
+                  {activePortrait?.progress ? copy.generatingCharacterLooks + activePortrait.progress : copy.generateAllCharacterLooks}
                 </Button>
               </div>
             </div>
 
             {!castModel && (
-              <p className="adp-note">当前生图模型不可用。可更换模型、从角色库选角或上传参考图。</p>
+              <p className="adp-note">{copy.theImageModelIsUnavailableChange}</p>
             )}
             <input
               ref={castFileRef}
@@ -2598,24 +2559,22 @@ export function AdaptStudio() {
                   <article key={char.id} className="adp-cast" data-locked={isLocked}>
                     <div className="adp-cast-frame">
                       {char.photoUrl ? (
-                        <img className="adp-cast-photo" src={char.photoUrl} alt={`${char.name} 定妆照`} />
+                        <img className="adp-cast-photo" src={char.photoUrl} alt={copy.characterLookFor(char.name)} />
                       ) : (
                         <div className="adp-cast-empty">
                           <span className="adp-cast-initial">{char.name.trim().slice(0, 1)}</span>
-                          <span className="adp-note">待定妆</span>
+                          <span className="adp-note">{copy.noLookYet}</span>
                         </div>
                       )}
                       <span className="adp-cast-role">{char.role}</span>
                       {isLocked && (
                         <span className="adp-cast-lock">
-                          <Check size={11} aria-hidden="true" />
-                          已定妆
-                        </span>
+                          <Check size={11} aria-hidden="true" />{copy.lookSet}</span>
                       )}
                       {(isGen || isUp) && (
                         <span className="adp-cast-veil" role="status">
                           <Loader2 size={18} className="adp-spin" aria-hidden="true" />
-                          {isGen ? '定妆中…' : '上传中…'}
+                          {isGen ? copy.generatingLook : copy.uploading}
                         </span>
                       )}
                       {draft.characters.length > 1 && (
@@ -2625,8 +2584,8 @@ export function AdaptStudio() {
                           size="sm"
                           className="adp-cast-remove"
                           icon={<Trash2 size={13} aria-hidden="true" />}
-                          aria-label={`删除角色 ${char.name}`}
-                          title="删除角色"
+                          aria-label={copy.removeCharacter(char.name)}
+                          title={copy.removeCharacter2}
                           disabled={castBusy}
                           onClick={() => handleRemoveCharacter(char.id)}
                         />
@@ -2640,10 +2599,10 @@ export function AdaptStudio() {
                         value={char.name}
                         readOnly={castBusy}
                         onChange={(e) => updateDraftChar(char.id, { name: e.target.value })}
-                        aria-label="角色名"
+                        aria-label={copy.characterName}
                       />
-                      <span className="adp-cast-meta" title={`${char.description} · 声线：${char.voiceStyle}`}>
-                        {char.sourceCharacterName ? `改自 ${char.sourceCharacterName} · ` : ''}
+                      <span className="adp-cast-meta" title={copy.voice(char.description, char.voiceStyle)}>
+                        {char.sourceCharacterName ? copy.adaptedFrom(char.sourceCharacterName) : ''}
                         {char.description}
                       </span>
                       <textarea
@@ -2651,19 +2610,19 @@ export function AdaptStudio() {
                         value={char.visualPrompt}
                         readOnly={castBusy}
                         onChange={(e) => updateDraftChar(char.id, { visualPrompt: e.target.value })}
-                        placeholder="外貌、服装与风格提示词，定妆时直接使用"
-                        aria-label={`${char.name} 的定妆提示词`}
+                        placeholder={copy.appearanceClothingAndStylePromptUsed}
+                        aria-label={copy.lookPromptFor(char.name)}
                         rows={3}
                       />
                     </div>
 
                     {failure && (
                       <div className="adp-cast-error" role="alert" id={'adapt-cast-error-' + char.id}>
-                        <strong>「{failure.name}」定妆失败 · {failure.model}</strong>
+                        <strong>{copy.lookFailed(failure.name, failure.model)}</strong>
                         <span>{failure.message}</span>
-                        {isLocked && <span>已保留上次定妆照。</span>}
-                        {failure.remaining > 0 && <span>本批已暂停，后续 {failure.remaining} 位角色未提交。</span>}
-                        {castModel && castModel.displayName !== failure.model && <span>重试将使用 {castModel.displayName}。</span>}
+                        {isLocked && <span>{copy.thePreviousCharacterImageWasKept}</span>}
+                        {failure.remaining > 0 && <span>{copy.castBatchPaused(failure.remaining)}</span>}
+                        {castModel && castModel.displayName !== failure.model && <span>{copy.retryWithModel(castModel.displayName)}</span>}
                       </div>
                     )}
                     <div className="adp-cast-actions">
@@ -2682,7 +2641,7 @@ export function AdaptStudio() {
                         disabled={castBusy || !castModel}
                         onClick={() => void generatePortraits(char)}
                       >
-                        {failure ? '重试定妆' : isLocked ? '重新定妆' : 'AI 定妆'}
+                        {failure ? copy.retryLook : isLocked ? copy.regenerateLook : copy.generateLook}
                       </Button>
                       {failure && portraitModelPicker(char)}
                       <Button
@@ -2693,9 +2652,7 @@ export function AdaptStudio() {
                         aria-expanded={libOpen}
                         disabled={castBusy}
                         onClick={() => setOpenLibForCharId((prev) => (prev === char.id ? null : char.id))}
-                      >
-                        角色库
-                      </Button>
+                      >{copy.castLibrary}</Button>
                       <Button
                         type="button"
                         variant="ghost"
@@ -2707,14 +2664,12 @@ export function AdaptStudio() {
                           castUploadTargetRef.current = char.id;
                           castFileRef.current?.click();
                         }}
-                      >
-                        上传
-                      </Button>
+                      >{copy.upload}</Button>
                     </div>
 
                     {libOpen &&
                       (libraryChars.length === 0 ? (
-                        <p className="adp-note adp-lib-empty">角色库里还没有角色，可以先用 AI 定妆。</p>
+                        <p className="adp-note adp-lib-empty">{copy.theCastLibraryIsEmptyGenerate}</p>
                       ) : (
                         <div className="adp-lib">
                           {libraryChars.map((item) => (
@@ -2743,8 +2698,8 @@ export function AdaptStudio() {
           <section className="adp-block">
             <div className="adp-block-head">
               <div className="adp-heading">
-                <h2 className="adp-section-title">情绪曲线</h2>
-                <span className="adp-note">点击任意波峰，定位到对应镜头</span>
+                <h2 className="adp-section-title">{copy.tensionCurve}</h2>
+                <span className="adp-note">{copy.selectAPeakToJumpTo}</span>
               </div>
             </div>
             <StoryTensionCurve shots={draft.shots} activeShotIdx={activeShotIdx} onSelectShot={focusShot} />
@@ -2753,17 +2708,17 @@ export function AdaptStudio() {
           <section className="adp-block">
             <div className="adp-block-head">
               <div className="adp-heading">
-                <h2 className="adp-section-title">分镜剧本</h2>
+                <h2 className="adp-section-title">{copy.storyboardScript}</h2>
                 <span className="adp-note">
-                  {draft.shots.length} 镜 · {sceneDurations ? '台词每行写「角色：台词」，无对白时留空' : '标题与台词可直接点击修改'}
+                  {draft.shots.length}{copy.shotCountSeparator}{sceneDurations ? copy.useOneCharacterLinePerLine : copy.selectATitleOrLineTo}
                 </span>
               </div>
             </div>
             <div className="adp-shot-grid">
               {draft.shots.map((shot, idx) => {
-                const sceneName = draft.scenes.find((s) => s.id === shot.sceneId)?.name || '主场景';
+                const sceneName = draft.scenes.find((s) => s.id === shot.sceneId)?.name || copy.mainScene;
                 const timing = timings[idx];
-                const note = timingNote(timing);
+                const note = timingNote(timing, copy);
                 return (
                   <article
                     key={shot.index}
@@ -2781,7 +2736,7 @@ export function AdaptStudio() {
                       <span>
                         {sceneName} · {timing.durationSec}s
                       </span>
-                      {shot.stage && <span className="adp-shot-stage">{STAGE_LABEL[shot.stage]}</span>}
+                      {shot.stage && <span className="adp-shot-stage">{copy.beatStage[shot.stage]}</span>}
                       {draft.shots.length > 2 && (
                         <IconButton
                           type="button"
@@ -2789,8 +2744,8 @@ export function AdaptStudio() {
                           size="sm"
                           className="adp-shot-remove"
                           icon={<Trash2 size={12} aria-hidden="true" />}
-                          aria-label={`删除第 ${shot.index} 镜`}
-                          title="删除这一镜"
+                          aria-label={copy.deleteShot(shot.index)}
+                          title={copy.deleteThisShot}
                           onClick={(e) => {
                             e.stopPropagation();
                             removeDraftShot(shot.index);
@@ -2804,14 +2759,14 @@ export function AdaptStudio() {
                       type="text"
                       value={shot.title}
                       onChange={(e) => updateDraftShot(shot.index, { title: e.target.value })}
-                      aria-label={`第 ${shot.index} 镜标题`}
+                      aria-label={copy.titleForShot(shot.index)}
                     />
                     <textarea
                       className="adp-inline adp-shot-dialogue"
                       value={shot.dialogue}
                       onChange={(e) => updateDraftShot(shot.index, { dialogue: e.target.value })}
-                      placeholder="无对白 · 动作镜头"
-                      aria-label={`第 ${shot.index} 镜台词`}
+                      placeholder={copy.noDialogueActionShot}
+                      aria-label={copy.dialogueForShot(shot.index)}
                       rows={Math.max(2, shot.dialogue.split('\n').length)}
                     />
                     {note && <span className="adp-note" data-testid="adapt-timing-note">{note}</span>}
@@ -2842,10 +2797,10 @@ export function AdaptStudio() {
           </section>
 
           {replan ? (
-            <Alert variant="neutral" description="所选模型无法按原时长拍摄。可另存一版重排分镜，原稿和已拍视频都会保留。" />
+            <Alert variant="neutral" description={copy.theSelectedModelCannotMatchThe} />
           ) : (production.directVideo || production.autoFilmReview) && (
             <p className="adp-note" data-testid="adapt-shooting-notice">
-              {production.directVideo && directVideoNotice}{reviewNotice(production)}
+              {production.directVideo && copy.directVideoNotice}{reviewNotice(production, copy)}
             </p>
           )}
           {limitWarning ? <Alert variant="error" description={limitWarning} /> :
@@ -2861,9 +2816,7 @@ export function AdaptStudio() {
               }} />
             <div className="adp-dock-actions">
               {workflow && (
-                <Button type="button" variant="ghost" size="lg" onClick={() => setActiveStep(3)}>
-                  回到出片台
-                  <ArrowRight size={14} aria-hidden="true" />
+                <Button type="button" variant="ghost" size="lg" onClick={() => setActiveStep(3)}>{copy.backToProduction}<ArrowRight size={14} aria-hidden="true" />
                 </Button>
               )}
               <Button
@@ -2875,8 +2828,8 @@ export function AdaptStudio() {
                 onClick={() => void (replan ? handleReplan() : handleBuildWorkflow())}
                 data-testid={replan ? 'adapt-replan-btn' : 'adapt-build-btn'}
               >
-                {replan ? (building ? '正在重排分镜…' : '按新模型重排剧本') :
-                  building ? '正在同步角色与分镜…' : workflow ? '按当前剧本重新开拍' : '确认并开拍'}
+                {replan ? (building ? copy.replanningShots : copy.replanScriptForTheNewModel) :
+                  building ? copy.syncingCastAndShots : workflow ? copy.restartShootingWithThisScript : copy.confirmAndStartShooting}
                 {!building && <ArrowRight size={14} aria-hidden="true" />}
               </Button>
             </div>

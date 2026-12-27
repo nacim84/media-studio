@@ -1747,7 +1747,7 @@
 .otv-visual-dock {
   height: 224px;
   display: grid;
-  grid-template-rows: 28px minmax(0, 1fr) 36px;
+  grid-template-rows: 28px minmax(0, 1fr) auto;
   gap: var(--od-space-6);
 }
 
@@ -1802,11 +1802,7 @@
   max-width: 55%;
 }
 
-.otv-visual-dock .otv-dock-footer-bar,
-.otv-visual-dock .otv-dock-footer-controls {
-  flex-wrap: nowrap;
-  min-width: 0;
-}
+.otv-visual-dock .otv-dock-footer-bar { min-height: 36px; }
 
 .otv-visual-dock .otv-dock-footer-controls .otv-popover-anchor,
 .otv-visual-dock .otv-dock-inline-btn {
@@ -1846,16 +1842,14 @@
 
 /* A side dock beside a zoomed card can be narrower than the combined labels. */
 @container prompt-dock (max-width: 300px) {
-  .otv-visual-dock .otv-dock-footer-controls,
-  .otv-dock-visual-strip {
-    overflow-x: auto;
-    scrollbar-width: none;
+  .otv-visual-dock .otv-dock-footer-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--od-space-2);
   }
-
-  .otv-dock-footer-controls .otv-popover-anchor,
-  .otv-dock-visual-card {
-    flex-shrink: 0;
-  }
+  .otv-visual-dock .otv-dock-footer-actions { justify-content: flex-end; flex-wrap: wrap; }
+  .otv-dock-visual-strip { overflow-x: auto; scrollbar-width: none; }
+  .otv-dock-footer-controls .otv-popover-anchor, .otv-dock-visual-card { flex-shrink: 0; }
 }
 
 .otv-param-dock-wrap[data-embedded="true"] {

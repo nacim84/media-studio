@@ -61,6 +61,13 @@ describe('createOpenDesignTaskFailureError', () => {
 });
 
 describe('formatUserError', () => {
+  it('localizes a skipped upstream dependency for both new jobs and legacy canvases', () => {
+    const legacy = '\u4e0a\u6e38\u8282\u70b9\u672a\u5b8c\u6210\uff0c\u5df2\u8df3\u8fc7\u3002\u8bf7\u5148\u91cd\u8bd5\u5931\u8d25\u7684\u4e0a\u6e38\u8282\u70b9\u3002';
+    assert.match(formatUserError(legacy, 'en-US'), /Retry that node first/);
+    assert.match(formatUserError(legacy, 'fr-FR'), /Relancez/);
+    assert.equal(formatUserError('Skipped', 'fr-FR', { errorCode: 'upstream_incomplete' }), formatUserError(legacy, 'fr-FR'));
+    assert.equal(formatUserError(legacy, 'zh-CN'), legacy);
+  });
   it('falls back to English billing errors for Japanese and Korean', () => {
     for (const locale of ['ja-JP', 'ko-KR'] as const) {
       assert.equal(

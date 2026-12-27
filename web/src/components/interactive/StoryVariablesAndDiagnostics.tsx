@@ -16,6 +16,7 @@ import type {
 import type { AssetItem } from '@shared/types';
 import { storyMediaUrl } from '@/api/interactive';
 import { SelectDropdown } from '@/components/common/SelectDropdown';
+import { useI18n } from '@/store/useI18n';
 import { modelOption, useProductionModels } from '@/components/remake/ProductionSettings';
 import { englishIssues, RemoveItem, StoryNumber, StoryText } from './StoryNodeInspector';
 
@@ -37,6 +38,7 @@ function Cast({ story, projectAssets, onChangeStory, onFocusNode, locale }: Stor
   const copy = getInteractiveStudioCopy(locale).diagnostics;
   const { production = {}, cast = [] } = story;
   const models = useProductionModels();
+  const modelCopy = useI18n().remakeWorkspace;
   const images = (projectAssets ?? []).filter(asset => asset.kind === 'image' && asset.projectId === story.projectId && asset.relativePath);
   const portraits = new Map(images.map(asset => [asset.relativePath, asset]));
   const settings = (patch: Partial<StoryProductionSettings>) => onChangeStory({ ...story, production: { ...production, ...patch } });
@@ -49,7 +51,7 @@ function Cast({ story, projectAssets, onChangeStory, onFocusNode, locale }: Stor
     });
   }
   function modelField(key: 'imageModel' | 'videoModel', label: string) {
-    const options = models[key].map(modelOption);
+    const options = models[key].map(m => modelOption(m, modelCopy));
     return <div className="otv-ig-field">{label}
       <SelectDropdown variant="outline" ariaLabel={label} value={production[key] ?? ''} disabled={!options.length}
         placeholder={options.length ? copy.selectModel : copy.noModels}

@@ -1,3 +1,4 @@
+import type { RemakeReviewLocale } from '../../shared/remake-types.ts';
 import { runCommand as run } from '../child-processes.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, CanvasNodeData, ScriptShot } from '../../shared/types.ts';
 import { resolveMediaBinaries } from '../media/ffmpeg.ts';
@@ -136,11 +137,11 @@ export async function filmSequence(store: ProjectStore, projectId: string, canva
 }
 
 export async function reviewFilm(timeline: FilmSegment[], file: string, duration: number,
-  reviewer: TakeReviewer, signal: AbortSignal): Promise<Omit<FilmReview, 'assetId'>> {
+  reviewer: TakeReviewer, signal: AbortSignal, locale?: RemakeReviewLocale): Promise<Omit<FilmReview, 'assetId'>> {
   const { ffmpeg } = await resolveMediaBinaries();
   if (!ffmpeg) return { status: 'unavailable', issues: [] };
   const result = await observeTake({
-    file, duration, ffmpeg, purpose: 'final', signal,
+    file, duration, ffmpeg, purpose: 'final', signal, locale,
     brief: JSON.stringify(timeline.map(({ nodeId: _, ...s }) => s)),
   }, reviewer);
   return { status: result.status, issues: result.issues.map(issue => {

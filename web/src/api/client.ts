@@ -50,6 +50,7 @@ import type {
   WorkflowTemplate,
 } from '@shared/types';
 import type { OpenTvHookId } from '@shared/tracking-config';
+import type { RemakeReviewLocale } from '@shared/remake-types';
 import type { UiPreferenceWriteSource } from '@shared/ui-preferences';
 import type {
   AgentId,
@@ -65,9 +66,7 @@ import {
   shouldSuppressServerTracking,
 } from '../tracking/tracert';
 import { recordClientDiagnosticError, type ClientDiagnosticsPayload } from '../diagnostics/clientDiagnostics';
-
 declare const __OPENTV_MOUNTED__: boolean;
-
 export interface AgentTurnInput {
   singleReference?: string;
   stagePrompt?: string;
@@ -580,7 +579,7 @@ export const api = {
   async runNode(
     projectId: string, canvasId: string, nodeId: string, overrides: Record<string, unknown> | undefined,
     expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
-    confirmedVideoOrderId?: string,
+    confirmedVideoOrderId?: string, reviewLocale?: RemakeReviewLocale,
   ): Promise<{
     job?: WorkflowJob;
     canvas?: CanvasDocument;
@@ -588,12 +587,13 @@ export const api = {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/run`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
-      body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId }),
+      body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, reviewLocale }),
     });
   },
 
   async runWorkflow(
     projectId: string, canvasId: string, scope: WorkflowScope, expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
+    reviewLocale?: RemakeReviewLocale,
   ): Promise<{
     job?: WorkflowJob;
     canvas?: CanvasDocument;
@@ -601,7 +601,7 @@ export const api = {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/run`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
-      body: JSON.stringify({ ...scope, expectedRevision, expectedVideoSpecs, confirmation }),
+      body: JSON.stringify({ ...scope, expectedRevision, expectedVideoSpecs, confirmation, reviewLocale }),
     });
   },
 

@@ -411,7 +411,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   lastCostUsd?: number;
   lastDurationMs?: number;
   errorMessage?: string;
-  errorCode?: 'insufficient_balance' | 'tier_limit_exceeded' | 'auth_expired' | 'rate_limited' | 'video_concurrency_limit_exceeded';
+  errorCode?: 'insufficient_balance' | 'tier_limit_exceeded' | 'auth_expired' | 'rate_limited' | 'video_concurrency_limit_exceeded' | 'upstream_incomplete';
   autoCreateWorkflow?: boolean;
   takeHistory?: NodeTake[];
   activeTakeIndex?: number;
@@ -1032,6 +1032,7 @@ export interface MaterialPreset {
   description: string;
   promptSnippet: string;
   tags: string[];
+  tagsEn?: string[];
   source: 'official' | 'user';
   aspectHint?: AspectRatio;
   swatchColors?: string[];
@@ -1042,7 +1043,6 @@ export interface MaterialPreset {
     voiceStyle?: string;
   };
 }
-
 export type AppEventType =
   | 'connected'
   | 'account:updated'

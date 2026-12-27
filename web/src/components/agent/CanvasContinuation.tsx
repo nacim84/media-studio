@@ -1,3 +1,4 @@
+import { canvasDisplayName } from '@shared/canvas-names';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from 'open-design-ui/button';
@@ -100,7 +101,7 @@ export function CanvasContinuation({ canvas, session, task, setTask, fill, zh }:
           const targetSession = await state.createSession(projectId, { canvasId: target.id, mode: 'canvas-only' });
           if (!active()) return;
           const text = plainTask(message);
-          if (text) setTask(canvasTaskKey(targetSession, account), { text, revision: target.revision, source: canvas.name });
+          if (text) setTask(canvasTaskKey(targetSession, account), { text, revision: target.revision, source: canvasDisplayName(canvas.name) });
           setPreview(undefined);
           void navigate(buildWorkspacePath(projectId, 'canvas', target.id));
         }
@@ -155,12 +156,12 @@ export function CanvasContinuation({ canvas, session, task, setTask, fill, zh }:
         </>
       ) : receipt?.kind === 'created' ? (
         <>
-          <span>{zh ? `已创建「${receipt.name}」，尚未生成。进入后仅能修改画布。` : `Created ${receipt.name}. No media generated. Opens in canvas-only mode.`}</span>
+          <span>{zh ? `已创建「${canvasDisplayName(receipt.name)}」，尚未生成。进入后仅能修改画布。` : `Created ${canvasDisplayName(receipt.name)}. No media generated. Opens in canvas-only mode.`}</span>
           {reviewed && reviewed.messageId === message?.id && (
             <span>{zh ? `已重读 · ${reviewed.nodeCount} 个节点，${reviewed.edgeCount} 条连线` : `Reloaded · ${reviewed.nodeCount} nodes, ${reviewed.edgeCount} edges`}</span>
           )}
           <div>
-            <Button type="button" size="xs" variant="plain" disabled={busy} onClick={dismiss}>{zh ? `留在${canvas.name}` : `Stay in ${canvas.name}`}</Button>
+            <Button type="button" size="xs" variant="plain" disabled={busy} onClick={dismiss}>{zh ? `留在${canvasDisplayName(canvas.name)}` : `Stay in ${canvasDisplayName(canvas.name)}`}</Button>
             <Button type="button" size="xs" variant="primary" loading={busy} data-testid="enter-created-canvas" onClick={() => void checkTarget()}>
               {zh ? '进入新画布' : 'Open canvas'}
             </Button>
@@ -168,7 +169,7 @@ export function CanvasContinuation({ canvas, session, task, setTask, fill, zh }:
         </>
       ) : receipt && (
         <>
-          <span>{receipt.name} · {changesLabel(receipt, zh)}</span>
+          <span>{canvasDisplayName(receipt.name)} · {changesLabel(receipt, zh)}</span>
           <Button type="button" size="xs" variant="plain" onClick={dismiss}>{zh ? '关闭' : 'Close'}</Button>
         </>
       )}

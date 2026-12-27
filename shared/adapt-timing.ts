@@ -8,9 +8,9 @@ export function runtimeSec(shots: { durationSec: number }[]): number {
   return shots.reduce((sum, s) => sum + s.durationSec, 0);
 }
 
-export function episodeLimitWarning(seconds: number): string {
+export function episodeLimitWarning(seconds: number, format?: (seconds: number, max: number) => string): string {
   return seconds > MAX_EPISODE_SEC
-    ? '按当前模型预计 ' + Math.ceil(seconds) + ' 秒，单集最多 ' + MAX_EPISODE_SEC + ' 秒。请缩短分镜、精简对白或换用支持更短时长的模型。'
+    ? format?.(Math.ceil(seconds), MAX_EPISODE_SEC) ?? '按当前模型预计 ' + Math.ceil(seconds) + ' 秒，单集最多 ' + MAX_EPISODE_SEC + ' 秒。请缩短分镜、精简对白或换用支持更短时长的模型。'
     : '';
 }
 
@@ -21,10 +21,10 @@ export function shootingDurations(model?: ModelDescriptor): number[] {
   return getAllowedDurations(model).filter(n => n <= MAX_SHOT_SEC);
 }
 
-export function durationLabel(options: number[]): string {
+export function durationLabel(options: number[], unit: string): string {
   if (!options.length) return '';
   const continuous = options.length > 1 && options.every((n, i) => n === options[0] + i);
-  return (continuous ? options[0] + '–' + options.at(-1) : options.join('/')) + ' 秒';
+  return (continuous ? options[0] + '–' + options.at(-1) : options.join('/')) + unit;
 }
 
 // A pacing estimate, not a TTS measurement. Count words for Latin dialogue so
@@ -56,10 +56,15 @@ export function planShotTiming(shot: ShotTimingInput, model?: ModelDescriptor) {
   return { durationSec, speechSec, requested };
 }
 
-export function timingNote({ durationSec, speechSec, requested }: ReturnType<typeof planShotTiming>) {
-  if (speechSec > durationSec) return `台词约需 ${speechSec} 秒，这一镜只有 ${durationSec} 秒。建议精简台词或换更长的模型。`;
-  if (durationSec < requested) return `原计划 ${requested} 秒，按模型档位调整到 ${durationSec} 秒。可换模型保留动作时间。`;
-  if (durationSec > requested) return `按${speechSec > requested ? '台词长度' : '模型档位'}从 ${requested} 秒调整到 ${durationSec} 秒。`;
+export function timingNote({ durationSec, speechSec, requested }: ReturnType<typeof planShotTiming>, copy: {
+  dialogueTooLong: (speech: number, duration: number) => string;
+  shotShortened: (requested: number, duration: number) => string;
+  shotExtendedForDialogue: (requested: number, duration: number) => string;
+  shotExtendedForModel: (requested: number, duration: number) => string;
+}) {
+  if (speechSec > durationSec) return copy.dialogueTooLong(speechSec, durationSec);
+  if (durationSec < requested) return copy.shotShortened(requested, durationSec);
+  if (durationSec > requested) return (speechSec > requested ? copy.shotExtendedForDialogue : copy.shotExtendedForModel)(requested, durationSec);
   return '';
 }
 

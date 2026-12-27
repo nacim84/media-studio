@@ -932,7 +932,7 @@
   },
   "server/index.ts": {
     "od/no-cjk-literal": {
-      "count": 36
+      "count": 35
     },
     "od/no-error-message-match": {
       "count": 7
@@ -1592,7 +1592,7 @@
   },
   "server/workflows/executor.ts": {
     "od/no-cjk-literal": {
-      "count": 62
+      "count": 61
     },
     "od/no-error-message-match": {
       "count": 2
@@ -1635,7 +1635,7 @@
   },
   "shared/adapt-timing.ts": {
     "od/no-cjk-literal": {
-      "count": 12
+      "count": 6
     }
   },
   "shared/agent-action.ts": {
@@ -2647,13 +2647,13 @@
   },
   "web/src/components/agent/AgentPanel.tsx": {
     "no-unused-vars": {
-      "count": 4
+      "count": 3
     },
     "od/no-cjk-literal": {
-      "count": 130
+      "count": 126
     },
     "od/no-locale-branch": {
-      "count": 106
+      "count": 102
     },
     "od/no-swallowed-catch": {
       "count": 1
@@ -2801,7 +2801,7 @@
       "count": 2
     },
     "react-hooks/exhaustive-deps": {
-      "count": 20
+      "count": 19
     },
     "unicorn/no-useless-spread": {
       "count": 3
@@ -2954,7 +2954,7 @@
       "count": 12
     },
     "od/no-locale-branch": {
-      "count": 13
+      "count": 12
     },
     "unicorn/no-useless-spread": {
       "count": 1
@@ -3405,37 +3405,29 @@
   },
   "web/src/components/remake/AdaptProductionStage.tsx": {
     "od/no-cjk-literal": {
-      "count": 229
+      "count": 4
     },
     "od/no-error-message-match": {
-      "count": 20
+      "count": 18
     },
     "od/no-swallowed-catch": {
       "count": 4
     }
   },
   "web/src/components/remake/AdaptStudio.tsx": {
-    "od/no-cjk-literal": {
-      "count": 192
-    },
     "od/no-raw-storage": {
       "count": 3
     },
     "od/no-swallowed-catch": {
-      "count": 8
+      "count": 7
     },
     "react-hooks/exhaustive-deps": {
-      "count": 2
+      "count": 1
     }
   },
   "web/src/components/remake/BeforeAfterStage.tsx": {
     "od/no-swallowed-catch": {
       "count": 3
-    }
-  },
-  "web/src/components/remake/ProductionSettings.tsx": {
-    "od/no-cjk-literal": {
-      "count": 55
     }
   },
   "web/src/components/remake/RemakeLaunchpad.tsx": {
@@ -3449,27 +3441,16 @@
     }
   },
   "web/src/components/remake/cast-portraits.ts": {
-    "od/no-cjk-literal": {
-      "count": 5
-    },
     "od/no-error-message-match": {
       "count": 2
     }
   },
-  "web/src/components/remake/film-review.ts": {
-    "od/no-cjk-literal": {
-      "count": 4
-    }
-  },
   "web/src/components/remake/frame-actions.ts": {
     "od/no-cjk-literal": {
-      "count": 5
+      "count": 1
     }
   },
   "web/src/components/remake/production-scope.ts": {
-    "od/no-cjk-literal": {
-      "count": 2
-    },
     "od/no-swallowed-catch": {
       "count": 1
     }
@@ -3882,19 +3863,19 @@
       "count": 2
     },
     "od/no-cjk-literal": {
-      "count": 50
+      "count": 47
     },
     "od/no-error-message-match": {
       "count": 1
     },
     "od/no-locale-branch": {
-      "count": 31
+      "count": 28
     },
     "od/no-raw-storage": {
       "count": 1
     },
     "od/no-swallowed-catch": {
-      "count": 40
+      "count": 39
     },
     "unicorn/no-useless-fallback-in-spread": {
       "count": 1
@@ -3952,10 +3933,10 @@
   },
   "web/src/utils/errorDisplay.ts": {
     "od/no-cjk-literal": {
-      "count": 99
+      "count": 92
     },
     "od/no-locale-branch": {
-      "count": 61
+      "count": 57
     }
   },
   "web/src/utils/githubRepository.ts": {

@@ -1,3 +1,5 @@
+import { zhRemakeWorkspace } from '../../i18n/remake-workspace-zh.ts';
+import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace.ts';
 import type { AccountStatus } from '../../../../shared/types.ts';
 
 type Identity = Pick<AccountStatus, 'signedIn' | 'userId' | 'workspaceId' | 'accountScope' | 'email' | 'loginPending' | 'error'>;
@@ -17,9 +19,10 @@ function sameSnapshot(a: Identity, b: Identity) {
 // Reconcile before the first POST only. A rejected or uncertain POST is never replayed.
 export async function productionScope(
   displayed: Identity | null, current: () => Identity | null, verify: () => Promise<Identity | null>,
+  copy: Pick<RemakeWorkspaceCopy, 'accountChanged' | 'accountUnconfirmed'> = zhRemakeWorkspace,
 ): Promise<string> {
-  const changed = () => new ProductionAccountError('账号或工作区已切换，本次未提交。请核对当前账号和工作区后再试。');
-  const unknown = () => new ProductionAccountError('暂时无法确认账号和工作区，本次未提交。请稍后再试。');
+  const changed = () => new ProductionAccountError(copy.accountChanged);
+  const unknown = () => new ProductionAccountError(copy.accountUnconfirmed);
   const before = current();
   if (displayed && before && !sameSnapshot(displayed, before)) throw changed();
   const prior = displayed ?? before;

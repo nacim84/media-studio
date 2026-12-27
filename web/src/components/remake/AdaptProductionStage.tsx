@@ -28,10 +28,11 @@ import { checkFrameChoice, frameReason, frameSnapshot, type FrameChoice, type Qu
 import { ProductionAccountError, productionScope } from './production-scope';
 import { remakeApi, remakeErrorMessage } from '../../api/remake';
 import { ElapsedTime, sourceClock } from './ElapsedTime';
-import { currentObservation, directVideoNotice, reviewNotice, revisionFromIssue, seekFilm, supportsRevision } from './film-review';
+import { currentObservation, reviewNotice, revisionFromIssue, seekFilm, supportsRevision } from './film-review';
+import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace';
 import { useI18n } from '../../store/useI18n';
 import { useAppStore } from '../../store/useAppStore';
-import { isContentSafetyError } from '../../utils/errorDisplay';
+import { isContentSafetyError, isUpstreamIncomplete } from '../../utils/errorDisplay';
 import { videoOrders } from '../../i18n/video-orders';
 import { ProductionSettings, useProductionModels } from './ProductionSettings';
 import { isNodeDone, nodePrimaryAssetUrl, ShotOrderChoice, shotRecoveries, switchedOrderError, switchedShotOrder, type ShotRecovery } from './ShotOrderChoice';
@@ -50,61 +51,59 @@ interface AdaptProductionStageProps {
   onAdaptAgain?: () => void;
 }
 
-const issueKind = { picture: '画面', motion: '动作', sound: '声音', story: '剧情' };
-
 const isNodeContentSafety = (text: string) => isContentSafetyError(text) || /safety|风控|违规/i.test(text);
 
 function needsRevision(node?: CanvasNode) {
   return node?.data.status === 'error' && isNodeContentSafety(node.data.errorMessage || '');
 }
 
-function humanizeNodeError(raw?: string): string {
-  if (!raw) return '这一镜生成未成功，可直接点下方按钮重试。';
-  const sanitized = sanitizeUserErrorMessage(raw, true);
+function humanizeNodeError(copy: RemakeWorkspaceCopy, zh: boolean, raw?: string): string {
+  if (!raw) return copy.thisShotDidNotGenerateRetry;
+  const sanitized = sanitizeUserErrorMessage(raw, zh);
   if (sanitized && sanitized !== raw) return sanitized;
   const lower = raw.toLowerCase();
   if (lower.includes('video submission and charge unknown') || raw.includes('视频提交和扣费状态未知')) {
-    return '视频提交和扣费状态未知，已暂停后续拍摄。请先核对工作区订单，避免重复下单。';
+    return copy.videoSubmissionUnknown;
   }
   if (lower.includes('still pending confirmation') || raw.includes('视频订单待确认')) {
-    return '视频订单待确认。请先查询原订单，避免重复下单。';
+    return copy.theVideoOrderIsUnconfirmedCheck;
   }
   if (lower.includes('video download failed after generation')) {
-    return '视频已生成，下载未完成。请打开「无限画布」→「任务队列」→「取回原视频」。重新生成可能再次扣费。';
+    return copy.videoDownloadFailed;
   }
-  if (lower.includes('membership entitlement is temporarily unavailable')) return '会员权益服务暂时不可用，未能提交图片。请稍后重试失败项。';
-  if (raw.includes('模型与声音设置')) return raw;
-  if (lower.includes('unknown or unavailable model')) return '当前模型已不可用。请打开「模型与声音设置」更换模型，再继续生成。';
+  if (lower.includes('membership entitlement is temporarily unavailable')) return copy.theMembershipServiceWasTemporarilyUnavailable;
+  if (lower.includes('unknown or unavailable model')) return copy.theCurrentModelIsUnavailableChoose;
   if (/tier_model_not_entitled|tier_limit_exceeded|plan does not include|套餐不含/.test(lower)) {
-    return '当前套餐不含该模型。已完成的素材会保留，请在「模型与声音设置」更换模型后继续。';
+    return copy.yourPlanDoesNotIncludeThis;
   }
-  if (lower.includes('server_busy')) return '生成服务正忙。请稍后再试，已完成的素材会保留。';
-  if (lower.includes('provider_error')) return '模型服务未返回素材。可以稍后重试，或在「模型与声音设置」更换模型。';
-  if (raw.includes('上游节点未完成')) return '正在等待前面的素材完成。';
+  if (raw.includes('模型与声音设置')) return zh ? raw : copy.theCurrentModelIsUnavailableChoose;
+  if (lower.includes('server_busy')) return copy.theGenerationServiceIsBusyTry;
+  if (lower.includes('provider_error')) return copy.theModelDidNotReturnAn;
+  if (isUpstreamIncomplete(raw)) return copy.waitingForUpstreamAssets;
   if (isNodeContentSafety(lower)) {
-    return '这一镜未通过平台内容审核。请先调整场面或台词，再拍摄。';
+    return copy.shotContentRejected;
   }
   if (/502|503|504|timeout|aborted|network|fetch failed|econnreset/i.test(lower)) {
-    return '上游模型暂时超时或网络波动，直接重试这一镜即可（已完成镜头不会重扣费）。';
+    return copy.shotUpstreamTimeout;
   }
   if (/429|rate.?limit|quota|concurrency|排队/i.test(lower)) {
-    return '当前生成队列较忙，稍等几秒点重试即可继续。';
+    return copy.theGenerationQueueIsBusyWait;
   }
   if (/audio|tts|voice/i.test(lower)) {
-    return '这一镜配音生成失败，可单独重试配音或留空台词。';
+    return copy.dubbingFailedForThisShotRetry;
   }
-  return `生成失败：${raw.slice(0, 90)}`;
+  return zh ? copy.generationFailed(raw.slice(0, 90)) : copy.thisShotDidNotGenerateRetry;
 }
 
-function submissionError(err: unknown) {
+function submissionError(copy: RemakeWorkspaceCopy, zh: boolean, err: unknown) {
   if (err instanceof ProductionAccountError) return err.message;
   const switched = switchedOrderError(err);
   if (switched) return switched;
   if (err instanceof ApiError && (err.body as { code?: string } | null)?.code === 'account_changed') {
     void useAppStore.getState().refreshAccount(true);
-    return '提交时未能确认账号和工作区，本次未提交。请核对当前账号后再试。';
+    return copy.couldNotConfirmTheAccountAnd;
   }
-  return humanizeNodeError(err instanceof Error ? err.message : undefined);
+  return humanizeNodeError(copy, zh, err instanceof Error ? err.message : undefined);
 }
 
 export function AdaptProductionStage({
@@ -118,7 +117,10 @@ export function AdaptProductionStage({
   onAdaptAgain,
 }: AdaptProductionStageProps) {
   const catalog = useProductionModels();
-  const t = useI18n().remake.studio;
+  const { remakeWorkspace: copy, remake: { studio: t } } = useI18n();
+  const locale = useAppStore(s => s.locale);
+  const zh = locale.startsWith('zh');
+  const issueKind = { picture: copy.visuals, motion: copy.motion, sound: copy.audio, story: copy.story };
   const pushToast = useAppStore((s) => s.pushToast);
   const displayedAccount = useAppStore(s => s.accountStatus);
   const resolveScope = async () => {
@@ -127,8 +129,8 @@ export function AdaptProductionStage({
       const store = useAppStore.getState();
       if (!store.bootstrapped) await store.bootstrap();
       return store.refreshAccount(false, { skipModels: true });
-    });
-    if (!mountedRef.current) throw new Error('页面已关闭。');
+    }, copy);
+    if (!mountedRef.current) throw new Error(copy.thisPageHasClosed);
     return scope;
   };
 
@@ -142,7 +144,8 @@ export function AdaptProductionStage({
   const [recoveries, setRecoveries] = useState<ShotRecovery[]>([]);
   const recovery = recoveries[0];
   const [retrieving, setRetrieving] = useState(false);
-  const [nodeProgress, setNodeProgress] = useState<string>();
+  const [nodeProgress, setNodeProgress] = useState<{ label: string; message?: string;
+    key: 'nodeDownloading' | 'nodeRetryingImage' | 'nodeCheckingContinuity' | 'nodeCloudPending' }>();
   const [reviewing, setReviewing] = useState<'frames' | 'film'>();
   const player = useRef<HTMLVideoElement>(null);
   const [busyNodeId, setBusyNodeId] = useState<string | null>(null);
@@ -184,11 +187,15 @@ export function AdaptProductionStage({
         setServerRunning(hasActiveJob);
         setBatchId(activeJobs.find(j => j.kind === 'workflow')?.id);
         const nodeJobs = activeJobs.filter(j => j.kind === 'node' && j.nodeId);
-        const detail = nodeJobs.find(j =>
-          /^(视频已生成，正在(?:重新)?下载|会员权益服务暂时不可用，正在重试|正在核对上一段)/.test(j.message ?? '')) ??
-          nodeJobs.find(j => /^云端(?:排队|生成|处理)中（已等待/.test(j.message ?? ''));
+        let key: NonNullable<typeof nodeProgress>['key'] = 'nodeCloudPending';
+        const detail = nodeJobs.find(j => {
+          const match = /^(?:(视频已生成，正在(?:重新)?下载)|(会员权益服务暂时不可用，正在重试)|(正在核对上一段))/.exec(j.message ?? '');
+          if (!match) return false;
+          key = match[1] ? 'nodeDownloading' : match[2] ? 'nodeRetryingImage' : 'nodeCheckingContinuity';
+          return true;
+        }) ?? nodeJobs.find(j => /^云端(?:排队|生成|处理)中（已等待/.test(j.message ?? ''));
         const progressNode = detail && next.nodes.find(n => n.id === detail.nodeId);
-        setNodeProgress(progressNode ? progressNode.data.label + ' · ' + detail?.message : undefined);
+        setNodeProgress(progressNode ? { label: progressNode.data.label, message: detail?.message, key } : undefined);
         const reviewingFilm = activeJobs.some(j => /正在(?:审片|核对成片|回看成片)/.test(j.message ?? ''));
         const reviewingFrames = activeJobs.some(j => j.kind === 'workflow' && j.message?.startsWith('正在核对相邻首帧'));
         setReviewing(reviewingFilm ? 'film' : reviewingFrames ? 'frames' : undefined);
@@ -248,18 +255,18 @@ export function AdaptProductionStage({
       const result = await api.recoverVideoOrder(workflow.projectId, orderId);
       await refreshCanvas();
       if (result.status === 'failed') {
-        if (mountedRef.current) setStageError('云端确认原订单未完成，可重新拍摄这一镜。');
+        if (mountedRef.current) setStageError(copy.originalOrderFailed);
         return;
       }
       if (result.status !== 'saved') {
         const unconfirmed = result.waitTimedOut === 'needs_reconciliation' ? videoOrders[useAppStore.getState().locale].reconciling : undefined;
-        if (mountedRef.current) pushToast(unconfirmed ?? '原订单尚未完成，请稍后再查。本次没有重新下单。', 'info');
+        if (mountedRef.current) pushToast(unconfirmed ?? copy.theOriginalOrderHasNotFinished, 'info');
         return;
       }
-      if (mountedRef.current) pushToast('已取回原视频，可继续拍摄。', 'success');
+      if (mountedRef.current) pushToast(copy.theOriginalVideoWasRetrievedYou, 'success');
     } catch (error) {
       if (mountedRef.current) setStageError(error instanceof ApiError && error.status === 403
-        ? '请切回提交原订单的账号和工作区再取回视频。' : submissionError(error));
+        ? copy.switchToTheAccountAndWorkspace : submissionError(copy, zh, error));
     } finally {
       if (mountedRef.current) setRetrieving(false);
     }
@@ -338,7 +345,7 @@ export function AdaptProductionStage({
         onSettings(next);
       }
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : '保存设置失败，请重试。', 'error');
+      pushToast(err instanceof Error ? err.message : copy.couldNotSaveSettingsTryAgain, 'error');
       await refreshCanvas();
     } finally {
       if (mountedRef.current) setSavingSettings(false);
@@ -375,7 +382,7 @@ export function AdaptProductionStage({
       ...shotCards.flatMap((s) =>
         [s.imgNode, s.vidNode, s.ttsNode].filter((n): n is CanvasNode => n?.data.status === 'error'),
       ),
-      ...(editorNode?.data.status === 'error' && !(direct && editorNode.data.errorMessage?.includes('上游节点未完成')) ? [editorNode] : []),
+      ...(editorNode?.data.status === 'error' && !(direct && isUpstreamIncomplete(editorNode.data.errorMessage, editorNode.data.errorCode)) ? [editorNode] : []),
     ];
     const failedShotNums = Array.from(
       new Set(
@@ -467,14 +474,14 @@ export function AdaptProductionStage({
     }
     if (nodeIds.some(id => nodeMap.get(id)?.type === 'video')) {
       if (autoRisk) return setStageError(t.editedPortraitAuto);
-      if (activeModelDenied) return setStageError('当前工作区套餐不含此视频模型。请先在「模型与声音设置」更换模型后继续，已完成的素材会保留。');
+      if (activeModelDenied) return setStageError(copy.theWorkspacePlanDoesNotInclude);
     }
     setStageError(null);
     setRunningMode(mode);
     try {
-      if (!canvas?.revision) throw new Error('请等待画布加载完成。');
+      if (!canvas?.revision) throw new Error(copy.waitForTheCanvasToFinish);
       const accountScope = await resolveScope();
-      const res = await api.runWorkflow(workflow.projectId, workflow.canvasId, { nodeIds }, canvas.revision, accountScope);
+      const res = await api.runWorkflow(workflow.projectId, workflow.canvasId, { nodeIds }, canvas.revision, accountScope, undefined, undefined, locale);
       if (mountedRef.current && res.canvas) setCanvas(res.canvas);
       await refreshCanvas();
     } catch (err) {
@@ -483,7 +490,7 @@ export function AdaptProductionStage({
         state?.hasActiveJob || state?.canvas.nodes.some((n) => n.data.status === 'running'),
       );
       if (mountedRef.current && !stillRunning) {
-        setStageError(submissionError(err));
+        setStageError(submissionError(copy, zh, err));
       }
     } finally {
       if (mountedRef.current) {
@@ -513,7 +520,7 @@ export function AdaptProductionStage({
       if (mountedRef.current) setRevision(prev => prev === pending ? { ...revision, proposal } : prev);
     } catch (err) {
       if (mountedRef.current) setRevision(prev => prev === pending
-        ? { ...revision, error: remakeErrorMessage(err, '导演暂时无法调整这一镜。') } : prev);
+        ? { ...revision, error: remakeErrorMessage(err, copy.theDirectorCannotReviseThisShot) } : prev);
     }
   };
 
@@ -555,14 +562,14 @@ export function AdaptProductionStage({
     setStageError(null);
     setRunningMode('stitch');
     try {
-      if (!canvas?.revision) throw new Error('请等待画布加载完成。');
+      if (!canvas?.revision) throw new Error(copy.waitForTheCanvasToFinish);
       const accountScope = await resolveScope();
-      const res = await api.runNode(workflow.projectId, workflow.canvasId, editorNode.id, undefined, canvas.revision, accountScope);
+      const res = await api.runNode(workflow.projectId, workflow.canvasId, editorNode.id, undefined, canvas.revision, accountScope, undefined, undefined, undefined, locale);
       if (mountedRef.current && res.canvas) setCanvas(res.canvas);
       else await refreshCanvas();
     } catch (err) {
       if (mountedRef.current) {
-        setStageError(submissionError(err));
+        setStageError(submissionError(copy, zh, err));
       }
     } finally {
       if (mountedRef.current) setRunningMode('idle');
@@ -582,11 +589,11 @@ export function AdaptProductionStage({
         const durationSec = planShotTiming(retake.shot, model).durationSec;
         const total = shotCards.reduce((sum, card) => sum + (card === retake ? durationSec :
           card.vidNode?.data.outputAssets?.[0]?.durationSec ?? card.vidNode?.data.durationSec ?? card.shot.durationSec), 0);
-        const warning = episodeLimitWarning(total);
+        const warning = episodeLimitWarning(total, copy.episodeTooLong);
         if (warning) throw new Error(warning);
         overrides = { ...overrides, durationSec };
       }
-      if (!canvas?.revision) throw new Error('请等待画布加载完成。');
+      if (!canvas?.revision) throw new Error(copy.waitForTheCanvasToFinish);
       const accountScope = verified?.scope ?? await resolveScope();
       let expectedRevision = verified?.revision ?? canvas.revision;
       if (retake && canRevise(retake.num) && typeof overrides?.prompt === 'string') {
@@ -594,23 +601,23 @@ export function AdaptProductionStage({
         // the source of subsequent retakes, preserving the existing take history.
         const edited = structuredClone(canvas);
         const target = edited.nodes.find(n => n.id === nodeId);
-        if (!target) throw new Error('镜头已变更，请刷新后检查。');
+        if (!target) throw new Error(copy.theShotChangedRefreshAndCheck);
         target.data.prompt = overrides.prompt;
         const approved = revision?.proposal;
         if (approved?.prompt === overrides.prompt && revision?.number === retake.num) {
           target.data.adaptDirection = { summary: approved.summary, action: approved.action };
         }
         const saved = await api.saveCanvas(workflow.projectId, edited);
-        if (!saved.revision) throw new Error('未能确认修改的版本，请刷新后检查。');
+        if (!saved.revision) throw new Error(copy.couldNotConfirmTheEditedVersion);
         expectedRevision = saved.revision;
         if (mountedRef.current) setCanvas(saved);
       }
-      const res = await api.runNode(workflow.projectId, workflow.canvasId, nodeId, overrides, expectedRevision, accountScope, undefined, undefined, confirmedVideoOrderId);
+      const res = await api.runNode(workflow.projectId, workflow.canvasId, nodeId, overrides, expectedRevision, accountScope, undefined, undefined, confirmedVideoOrderId, locale);
       if (mountedRef.current && res.canvas) setCanvas(res.canvas);
       else await refreshCanvas();
     } catch (err) {
       if (mountedRef.current) {
-        setStageError(submissionError(err));
+        setStageError(submissionError(copy, zh, err));
       }
       await refreshCanvas();
     } finally {
@@ -625,7 +632,7 @@ export function AdaptProductionStage({
     const model = readProduction(source.nodes).imageModel;
     void handleRunSingleNode(choice === 'redraw' ? image.id : video.id, choice === 'redraw' ? {
       ...(model ? { model } : {}),
-      prompt: [image.data.prompt, correction && '本次首帧调整（以此为准）：' + correction].filter(Boolean).join('\n'),
+      prompt: [image.data.prompt, correction && copy.frameCorrectionPrefix + correction].filter(Boolean).join('\n'),
     } : undefined, scope ? { scope, revision: source.revision } : undefined);
   };
 
@@ -653,14 +660,14 @@ export function AdaptProductionStage({
       setCanvas(latest);
       setFrameQueue(prev => prev.filter(item => item !== entry));
       if (reason) {
-        pushToast('第 ' + entry.number + ' 镜未提交。' + reason, 'warning');
+        pushToast(copy.shotNotSubmitted(entry.number, copy[reason]), 'warning');
         return;
       }
       runFrame(entry.number, entry.choice, latest, entry.correction, scope);
     } catch (error) {
       if (signal.aborted) return;
       setFrameQueue([]);
-      setStageError(error instanceof ProductionAccountError ? error.message : '无法核对当前任务，已取消排队。请检查后重试。');
+      setStageError(error instanceof ProductionAccountError ? error.message : copy.queueVerificationFailed);
     }
   });
   const nextFrame = frameQueue[0];
@@ -690,58 +697,58 @@ export function AdaptProductionStage({
     }
   };
 
-  const formatNums = (nums: number[]) => (nums.length ? `（第 ${nums.map((n) => `#${n}`).join('、')} 镜）` : '');
+  const formatNums = (nums: number[]) => (nums.length ? copy.affectedShots(nums.map((n) => `#${n}`).join(copy.shotNumberSeparator)) : '');
 
   const activeStepSummary = (() => {
-    if (retrieving) return '正在核对原订单并取回已完成的视频…';
-    if (recovery?.pending && !isGenerating) return recovery.label + ' 已提交，结果待确认。请先查询原订单，避免重复下单。';
-    if (recovery && !isGenerating) return recovery.label + ' 已在云端生成，可取回原视频，无需重新下单。';
-    if (nextFrame && !isGenerating) return '正在核对第 ' + nextFrame.number + ' 镜的排队请求…';
-    if (reviewing === 'film' && isGenerating) return '正在回看成片，核对画面、动作、声音和剧情…';
-    if (reviewing === 'frames' && isGenerating && !stats.runningVidNums.length) return '正在核对同场相邻镜头的首帧，检查人物、动作和道具是否连贯…';
+    if (retrieving) return copy.checkingTheOriginalOrderAndRetrieving;
+    if (recovery?.pending && !isGenerating) return recovery.label + copy.wasSubmittedButIsNotConfirmed;
+    if (recovery && !isGenerating) return recovery.label + copy.isReadyWithTheProviderRetrieve;
+    if (nextFrame && !isGenerating) return copy.checkingQueuedShot(nextFrame.number);
+    if (reviewing === 'film' && isGenerating) return copy.reviewingFinalFilm;
+    if (reviewing === 'frames' && isGenerating && !stats.runningVidNums.length) return copy.checkingAdjacentFirstFramesForConsistent;
     if (!isGenerating && pendingCheck) {
       return pendingCheck.held
-        ? '第 ' + pendingCheck.num + ' 镜可能不连贯，已暂缓生成这段视频。请查看首帧后决定是否重画。'
-        : '第 ' + pendingCheck.num + ' 镜已重画。继续拍摄会先复核新首帧。';
+        ? copy.shotContinuityHold(pendingCheck.num)
+        : copy.shotFrameRedrawn(pendingCheck.num);
     }
     if (runningMode === 'stitch' || stats.editorRunning) {
-      return stats.ttsTotal > 0 ? '正在配音并剪辑压制最终成片…' : activeBurnSubtitles ? '正在合成最终成片并烧录中文字幕…' : '正在剪辑压制最终成片…';
+      return stats.ttsTotal > 0 ? copy.dubbingAndRenderingTheFinalFilm : activeBurnSubtitles ? copy.renderingTheFinalFilmAndBurning : copy.editingAndRenderingTheFinalFilm;
     }
-    if (isGenerating && nodeProgress) return nodeProgress;
-    if (runningMode === 'preview' && direct) return '正在按剧本试拍前两镜…';
+    if (isGenerating && nodeProgress) return `${nodeProgress.label} · ${zh ? nodeProgress.message : copy[nodeProgress.key]}`;
+    if (runningMode === 'preview' && direct) return copy.shootingTheFirstTwoTestShots;
     if (runningMode === 'preview') {
-      if (stats.sceneRunning > 0) return `试拍前 2 镜：正在统一场景光影底图 (${stats.sceneDone}/${stats.sceneTotal})…`;
-      if (stats.runningImgNums.length > 0) return `试拍前 2 镜：正在绘制首帧画面${formatNums(stats.runningImgNums)}…`;
-      if (stats.runningVidNums.length > 0) return `试拍前 2 镜：正在生成动态视频${formatNums(stats.runningVidNums)}…`;
-      return '正在试拍前 2 镜（统一场景光影 → 首帧 → 动态视频）…';
+      if (stats.sceneRunning > 0) return copy.firstTwoTestShotsMatchingScene(stats.sceneDone, stats.sceneTotal);
+      if (stats.runningImgNums.length > 0) return copy.firstTwoTestShotsGeneratingFirst(formatNums(stats.runningImgNums));
+      if (stats.runningVidNums.length > 0) return copy.firstTwoTestShotsGeneratingVideo(formatNums(stats.runningVidNums));
+      return copy.shootingTheFirstTwoTestShots2;
     }
-    if (runningMode === 'retry') return '正在只重拍失败镜头，已完成素材全部保留…';
+    if (runningMode === 'retry') return copy.reshootingFailedShotsOnlyCompletedAssets;
     if (runningMode === 'full' || isGenerating) {
       if (stats.charRunning > 0 || stats.charDone < stats.charTotal) {
-        return `正在补齐角色定妆 (${stats.charDone}/${stats.charTotal})…`;
+        return copy.generatingRemainingCharacterLooks(stats.charDone, stats.charTotal);
       }
       if (stats.sceneRunning > 0 || (stats.sceneTotal > 0 && stats.sceneDone < stats.sceneTotal && stats.imgDone === 0)) {
-        return `正在统一 ${stats.sceneTotal} 个场景光影底图 (${stats.sceneDone}/${stats.sceneTotal})，马上开始画分镜…`;
+        return copy.matchingLightingForScenesBeforeMaking(stats.sceneTotal, stats.sceneDone, stats.sceneTotal);
       }
       if (stats.runningImgNums.length > 0 || (!stats.runningVidNums.length && stats.imgDone < stats.imgTotal)) {
-        return `正在绘制分镜首帧 (${stats.imgDone}/${stats.imgTotal})${formatNums(stats.runningImgNums)}…`;
+        return copy.generatingFirstFrames(stats.imgDone, stats.imgTotal, formatNums(stats.runningImgNums));
       }
       if (stats.runningVidNums.length > 0 || stats.vidDone < stats.vidTotal) {
-        return `正在生成动态视频 (${stats.vidDone}/${stats.vidTotal})${formatNums(stats.runningVidNums)}…`;
+        return copy.generatingVideo(stats.vidDone, stats.vidTotal, formatNums(stats.runningVidNums));
       }
       if (stats.runningTtsNums.length > 0) {
-        return `正在生成角色配音 (${stats.ttsDone}/${stats.ttsTotal})${formatNums(stats.runningTtsNums)}…`;
+        return copy.generatingDubbing(stats.ttsDone, stats.ttsTotal, formatNums(stats.runningTtsNums));
       }
-      return stats.ttsTotal > 0 ? '正在配音并合成最终成片…' : activeBurnSubtitles ? '正在合成最终成片与硬字幕…' : '正在合成最终成片…';
+      return stats.ttsTotal > 0 ? copy.dubbingAndAssemblingTheFinalFilm : activeBurnSubtitles ? copy.assemblingTheFinalFilmWithBurned : copy.assemblingTheFinalFilm;
     }
-    if (failedPrep) return failedPrep.data.label + '未完成。' + humanizeNodeError(failedPrep.data.errorMessage);
-    const failedShot = stats.failedNodes.find(n => !n.data.errorMessage?.includes('上游节点未完成'));
-    if (failedShot) return humanizeNodeError(failedShot.data.errorMessage);
-    if (finalVideoUrl && stats.editorDone) return '完整改编短片已成片，可直接播放下载，或点右上角进画布精修。';
-    if (stats.vidTotal && stats.vidDone === stats.vidTotal && stats.ttsDone === stats.ttsTotal) return '镜头已齐，合成时会使用每一镜的最新版本。';
-    if (stats.vidDone > 0) return `已完成 ${stats.vidDone}/${stats.vidTotal} 镜视频，可继续拍完剩余镜头或直接合成预览。`;
-    if (direct) return directVideoNotice;
-    return `角色与剧本已同步就绪（共 ${workflow.shots.length} 镜），在这里直接一键开拍出片，无需研究底层节点。`;
+    if (failedPrep) return failedPrep.data.label + copy.didNotFinishSuffix + humanizeNodeError(copy, zh, failedPrep.data.errorMessage);
+    const failedShot = stats.failedNodes.find(n => !isUpstreamIncomplete(n.data.errorMessage, n.data.errorCode));
+    if (failedShot) return humanizeNodeError(copy, zh, failedShot.data.errorMessage);
+    if (finalVideoUrl && stats.editorDone) return copy.theCompleteFilmIsReadyPlay;
+    if (stats.vidTotal && stats.vidDone === stats.vidTotal && stats.ttsDone === stats.ttsTotal) return copy.allShotsAreReadyTheEdit;
+    if (stats.vidDone > 0) return copy.shotsAreReadyFinishTheRemaining(stats.vidDone, stats.vidTotal);
+    if (direct) return copy.directVideoNotice;
+    return copy.theCastAndScriptAreReady(workflow.shots.length);
   })();
 
   const scenePreparing =
@@ -754,47 +761,47 @@ export function AdaptProductionStage({
 
   const phases: Array<{ label: string; value: string; detail?: string; done: boolean; active: boolean }> = [
     {
-      label: '角色定妆',
+      label: copy.characterLooks,
       value: `${stats.charDone}/${stats.charTotal}`,
-      detail: charActive ? '正在生成未锁定角色定妆…' : undefined,
+      detail: charActive ? copy.generatingUnlockedCharacterLooks : undefined,
       done: stats.charDone >= stats.charTotal && stats.charTotal > 0,
       active: charActive,
     },
     {
-      label: '分镜首帧画面',
+      label: copy.firstFrames,
       value: `${stats.imgDone}/${stats.imgTotal}`,
       detail: scenePreparing
-        ? `正在统一场景光影底图 (${stats.sceneDone}/${stats.sceneTotal})…`
+        ? copy.matchingSceneLighting(stats.sceneDone, stats.sceneTotal)
         : stats.runningImgNums.length > 0
-          ? `正在画第 ${stats.runningImgNums.map((n) => `#${n}`).join('、')} 镜…`
+          ? copy.drawingShot(stats.runningImgNums.map((n) => `#${n}`).join(copy.shotNumberSeparator))
           : stats.sceneTotal > 0 && stats.sceneDone < stats.sceneTotal && stats.imgDone === 0
-            ? `开拍时自动统一 ${stats.sceneTotal} 个场景光影`
+            ? copy.lightingForScenesWillBeMatched(stats.sceneTotal)
             : undefined,
       done: stats.imgDone >= stats.imgTotal && stats.imgTotal > 0 && stats.sceneDone >= stats.sceneTotal,
       active: imgActive,
     },
     {
-      label: '动态视频镜头',
+      label: copy.videoShots,
       value: `${stats.vidDone}/${stats.vidTotal}`,
       detail: stats.runningVidNums.length > 0
-        ? `正在拍第 ${stats.runningVidNums.map((n) => `#${n}`).join('、')} 镜…`
+        ? copy.generatingShot(stats.runningVidNums.map((n) => `#${n}`).join(copy.shotNumberSeparator))
         : undefined,
       done: stats.vidDone >= stats.vidTotal && stats.vidTotal > 0,
       active: vidActive,
     },
     {
-      label: stats.ttsTotal > 0 ? '配音与成片合成' : activeBurnSubtitles ? '硬字幕与成片合成' : '成片合成',
+      label: stats.ttsTotal > 0 ? copy.dubbingAndFinalEdit : activeBurnSubtitles ? copy.subtitlesAndFinalEdit : copy.finalEdit,
       value: stats.editorDone
-        ? '已成片'
+        ? copy.filmReady
         : stats.editorRunning || runningMode === 'stitch'
-          ? '合成中…'
+          ? copy.assembling
           : stats.ttsTotal > 0
-            ? `配音 ${stats.ttsDone}/${stats.ttsTotal}`
-            : '待合成',
+            ? copy.dubbing2(stats.ttsDone, stats.ttsTotal)
+            : copy.readyToAssemble,
       detail: stats.runningTtsNums.length > 0
-        ? `正在配第 ${stats.runningTtsNums.map((n) => `#${n}`).join('、')} 镜台词…`
+        ? copy.dubbingDialogueForShot(stats.runningTtsNums.map((n) => `#${n}`).join(copy.shotNumberSeparator))
         : stats.editorRunning || runningMode === 'stitch'
-          ? '正在压制最终 MP4…'
+          ? copy.renderingTheFinalMp4
           : undefined,
       done: stats.editorDone,
       active: finishActive,
@@ -805,25 +812,24 @@ export function AdaptProductionStage({
     <div className="adp-prod" data-testid="adapt-production-stage">
       <section className="adp-block">
         <div className="adp-lead">
-          <span className="adp-kicker">
-            开拍成片 · {workflow.shots.length} 镜 ·{' '}
-            {stats.editorDone ? '成片已完成' : `进度 ${stats.percent}% · ${stats.vidDone}/${stats.vidTotal} 镜视频`}
+          <span className="adp-kicker">{copy.production}{workflow.shots.length}{copy.shotCountSeparator}{' '}
+            {stats.editorDone ? copy.theFinalFilmIsReady : copy.progressVideoShots(stats.percent, stats.vidDone, stats.vidTotal)}
           </span>
           <h1 className="adp-lead-title">《{workflow.adaptedTitle}》</h1>
           <p className="adp-lead-text" role="status">
             {activeStepSummary}
           </p>
-          {!busy && settings.autoFilmReview && <p className="adp-note">{reviewNotice(settings)}</p>}
+          {!busy && settings.autoFilmReview && <p className="adp-note">{reviewNotice(settings, copy)}</p>}
         </div>
 
         <div className="adp-prod-toolbar">
           <div className="adp-row">
             {retrieving ? (
-              <Button type="button" size="lg" disabled loading>正在核对原订单</Button>
+              <Button type="button" size="lg" disabled loading>{copy.checkingOriginalOrder}</Button>
             ) : !busy && recovery ? (
               <Button type="button" variant="primary" size="lg" onClick={() => retrieveOriginal(recovery.id)}
                 data-testid="adapt-recover-video" icon={<Download size={14} aria-hidden="true" />}>
-                {recovery.pending ? '查询原订单' : '取回原视频'}
+                {recovery.pending ? copy.checkOriginalOrder : copy.retrieveOriginalVideo}
               </Button>
             ) : !busy ? (
               <>
@@ -837,13 +843,13 @@ export function AdaptProductionStage({
                     : handleRunFull}
                   data-testid="adapt-run-full-btn"
                 >
-                  {pendingCheck?.held ? '查看待确认的首帧' : blockedShot ? '查看需调整的镜头' : stats.editorDone
-                    ? '重新合成完整成片'
+                  {pendingCheck?.held ? copy.reviewFirstFramesAwaitingApproval : blockedShot ? copy.viewShotsThatNeedChanges : stats.editorDone
+                    ? copy.reassembleTheFullFilm
                     : stats.vidDone === stats.vidTotal && stats.ttsDone === stats.ttsTotal
-                      ? '合成完整成片'
+                      ? copy.assembleTheFullFilm
                       : stats.vidDone > 0
-                      ? '继续拍完剩余镜头并合片'
-                      : '一键生成完整短片'}
+                      ? copy.finishTheRemainingShotsAndAssemble
+                      : copy.generateFullFilm}
                 </Button>
                 {stats.vidDone < Math.min(2, shotCards.length) && shotCards.length > 2 && (
                   <Button
@@ -853,9 +859,7 @@ export function AdaptProductionStage({
                     icon={<Play size={13} aria-hidden="true" />}
                     onClick={handleRunPreview}
                     data-testid="adapt-run-preview-btn"
-                  >
-                    先试拍前 2 镜看效果
-                  </Button>
+                  >{copy.generateTheFirstTwoTestShots}</Button>
                 )}
                 {canStitchOnly && stats.vidDone < stats.vidTotal && (
                   <Button
@@ -864,9 +868,7 @@ export function AdaptProductionStage({
                     size="lg"
                     icon={<Film size={13} aria-hidden="true" />}
                     onClick={handleStitchOnly}
-                  >
-                    把已拍好的 {stats.vidDone} 镜先合成预览
-                  </Button>
+                  >{copy.shotPreview(stats.vidDone)}</Button>
                 )}
               </>
             ) : (
@@ -879,7 +881,7 @@ export function AdaptProductionStage({
                 disabled={cancelling}
                 onClick={handleCancelActive}
               >
-                {cancelling ? '正在停止…' : '停止生成'}
+                {cancelling ? copy.stopping : copy.stopGeneration}
               </Button>
             )}
           </div>
@@ -889,9 +891,7 @@ export function AdaptProductionStage({
               sceneDurations={workflow.shots.some(s => s.lines) ? workflow.shots.map(s => s.requestedDurationSec ?? s.durationSec) : undefined}
               onOpenDraft={onOpenDraft} sourceLocked={!canSwitchSource} list={catalog} value={settings} busy={busy} excluded={denied}
               locked={audioModeLocked(canvas.nodes)} onChange={next => void changeSettings(next)} />}
-            <Button type="button" variant="ghost" size="md" onClick={onOpenStoryboard}>
-              分镜表
-            </Button>
+            <Button type="button" variant="ghost" size="md" onClick={onOpenStoryboard}>{copy.shotList}</Button>
             <Button
               type="button"
               variant="ghost"
@@ -901,7 +901,7 @@ export function AdaptProductionStage({
               }
               onClick={onCopyBrief}
             >
-              {copiedBrief ? '已复制指令' : '复制 Agent 指令'}
+              {copiedBrief ? copy.instructionsCopied : copy.copyAgentInstructions}
             </Button>
             {onAdaptAgain && (
               <Button
@@ -910,13 +910,9 @@ export function AdaptProductionStage({
                 size="md"
                 onClick={onAdaptAgain}
                 data-testid="adapt-again-btn"
-              >
-                用这部原片再改一版
-              </Button>
+              >{copy.makeAnotherAdaptationOfThisSource}</Button>
             )}
-            <Button type="button" variant="ghost" size="md" onClick={onOpenCanvas}>
-              在无限画布中打开（高级模式）
-              <ArrowRight size={13} aria-hidden="true" />
+            <Button type="button" variant="ghost" size="md" onClick={onOpenCanvas}>{copy.openInCanvasAdvanced}<ArrowRight size={13} aria-hidden="true" />
             </Button>
           </div>
         </div>
@@ -949,13 +945,13 @@ export function AdaptProductionStage({
                 {activeStepSummary}
               </span>
               <span className="adp-note">
-                {isGenerating && <>已用时<ElapsedTime since={jobStarted} /> · </>}总进度 {stats.percent}%（{stats.doneUnits}/{stats.allUnits}）
+                {isGenerating && <>{copy.elapsedTime}<ElapsedTime since={jobStarted} /> · </>}{copy.overallProgress}{stats.percent}%（{stats.doneUnits}/{stats.allUnits}）
               </span>
             </div>
             <div
               className="adp-prod-progress-track"
               role="progressbar"
-              aria-label="出片进度"
+              aria-label={copy.productionProgress}
               aria-valuenow={stats.percent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -966,7 +962,7 @@ export function AdaptProductionStage({
         )}
 
         {portraitRisk && !stageError && <Alert variant="neutral" description={autoRisk ? t.editedPortraitAuto : t.editedPortraitFixed} />}
-        {stageError && !(pendingCheck && stageError.includes('首帧待确认')) && (
+        {stageError && !(pendingCheck && stageError.includes(copy.firstFrameAwaitingApproval)) && (
           <Alert variant="error" description={stageError} />
         )}
 
@@ -976,23 +972,19 @@ export function AdaptProductionStage({
               <AlertTriangle size={14} aria-hidden="true" />
               <span>
                 {failedPrep
-                  ? '先补齐角色或场景素材，再继续生成。未开拍的镜头会保留。'
+                  ? copy.finishTheMissingCastOrScene
                   : stats.failedShotNums.length > 0
-                  ? `第 ${stats.failedShotNums.map((n) => `#${n}`).join('、')} 镜生成未成功，已完成镜头已保留，不会重复扣费。`
-                  : `有 ${stats.failedNodes.length} 项素材生成未成功，可直接一键重试。`}
+                  ? copy.shotDidNotFinishCompletedShots(stats.failedShotNums.map((n) => `#${n}`).join(copy.shotNumberSeparator))
+                  : copy.assetsFailedToGenerateYouCan(stats.failedNodes.length)}
               </span>
             </div>
             {failedPrep && canSwitchSource && directAvailable && (
               <Button type="button" variant="secondary" size="sm" data-testid="adapt-switch-direct"
-                onClick={() => void changeSettings({ ...settings, directVideo: true })}>
-                切换为文生视频
-              </Button>
+                onClick={() => void changeSettings({ ...settings, directVideo: true })}>{copy.switchToTextToVideo}</Button>
             )}
             {failedPrep && (
               <Button type="button" variant="secondary" size="sm"
-                data-testid="adapt-retry-prep" onClick={() => void handleRunSingleNode(failedPrep.id)}>
-                只重试这张
-              </Button>
+                data-testid="adapt-retry-prep" onClick={() => void handleRunSingleNode(failedPrep.id)}>{copy.retryOnlyThisImage}</Button>
             )}
             <Button
               type="button"
@@ -1001,7 +993,7 @@ export function AdaptProductionStage({
               icon={<RefreshCw size={12} aria-hidden="true" />}
               onClick={handleRetryAllFailed}
             >
-              {blockedShot ? '查看第 ' + blockedShot.num + ' 镜' : '一键重试失败项'}
+              {blockedShot ? copy.viewShot(blockedShot.num) : copy.retryAllFailedItems}
             </Button>
           </div>
         )}
@@ -1012,37 +1004,34 @@ export function AdaptProductionStage({
           <video ref={player} className="adp-prod-final-video" src={finalVideoUrl} controls playsInline />
           <div className="adp-prod-final-bar">
             <div className="adp-prod-final-text">
-              <span className="adp-prod-final-title">《{workflow.adaptedTitle}》{stats.editorDone ? '完整成片已就绪' : editorNode?.data.stale ? '上次合成' : '合成预览'}</span>
+              <span className="adp-prod-final-title">《{workflow.adaptedTitle}》{stats.editorDone ? copy.fullFilmReady : editorNode?.data.stale ? copy.previousEdit : copy.editedPreview}</span>
               <span className="adp-note">
-                {stats.editorDone ? '可下载成片，也可单独重拍后再合成。' : editorNode?.data.stale ? '已更换镜头，合成后可查看新版本。' : '当前为预览，补齐镜头并重新合成后再下载完整成片。'}
+                {stats.editorDone ? copy.downloadTheFilmOrReshootIndividual : editorNode?.data.stale ? copy.shotsChangedAssembleTheFilmAgain : copy.thisIsAPreviewFinishThe}
               </span>
             </div>
             <div className="adp-row">
-              <Button type="button" variant="ghost" size="md" onClick={onOpenCanvas}>
-                去画布精修 / 续拍第 2 集
-              </Button>
+              <Button type="button" variant="ghost" size="md" onClick={onOpenCanvas}>{copy.refineInCanvasOrContinueWith}</Button>
               <a
                 className="adp-download-link"
                 href={finalVideoUrl}
                 download={`${workflow.adaptedTitle || 'adapted-short-drama'}.mp4`}
               >
                 <Download size={13} aria-hidden="true" />
-                {stats.editorDone ? '下载完整 MP4' : '下载预览 MP4'}
+                {stats.editorDone ? copy.downloadFullMp4 : copy.downloadPreviewMp4}
               </a>
             </div>
           </div>
           {stats.editorDone && !isGenerating && (
             <div className="adp-film-review" data-testid="adapt-film-review">
               <span className="adp-note" role="status">
-                {film?.status === 'passed' ? '自动审片未发现明显问题。' :
+                {film?.status === 'passed' ? copy.automaticReviewFoundNoMajorIssues :
                   film?.status === 'issues' && film.issues.length
-                    ? `自动审片发现 ${film.issues.length} 处需要确认，点击时间回看。`
-                    : !film && !settings.autoFilmReview ? '本版未开启自动审片。' : '本版暂无可用的自动审片结果，请播放确认。'}
+                    ? copy.automaticReviewFlaggedIssuesSelectA(film.issues.length)
+                    : !film && !settings.autoFilmReview ? copy.automaticReviewWasOffForThis : copy.noAutomaticReviewIsAvailableFor}
               </span>
               {film?.retake && (
-                <span className="adp-note">
-                  第 {film.retake.shotNumber} 镜{film.retake.outcome === 'accepted' ? '补拍后通过复审，已换用新版并保留原版。' :
-                    film.retake.outcome === 'kept' ? '补拍后未通过复审，已保留原版。' : '补拍未完成，已保留原版。'}
+                <span className="adp-note">{copy.shot}{film.retake.shotNumber}{copy.retakeShotSeparator}{film.retake.outcome === 'accepted' ? copy.theReshootPassedReviewTheNew :
+                    film.retake.outcome === 'kept' ? copy.theReshootDidNotPassReview : copy.theReshootDidNotFinishThe}
                 </span>
               )}
               {film?.status === 'issues' && film.issues.map((issue, index) => {
@@ -1052,10 +1041,10 @@ export function AdaptProductionStage({
                 const clock = sourceClock(Math.floor(issue.atSec)) + (tenth ? '.' + tenth : '');
                 return (
                   <div className="adp-film-issue" key={index}>
-                    <Button type="button" size="sm" variant="secondary" aria-label={`回看成片 ${clock}`}
+                    <Button type="button" size="sm" variant="secondary" aria-label={copy.reviewFilmAt(clock)}
                       onClick={() => seekFilm(player.current, issue.atSec)}>{clock}</Button>
                     <div className="adp-prod-final-text">
-                      <span>{issueKind[issue.kind]}{target && ` · 第 ${target.number} 镜`}　{issue.reason}</span>
+                      <span>{issueKind[issue.kind]}{target && copy.shot2(target.number)}　{issue.reason}</span>
                       <span className="adp-note">{issue.suggestion}</span>
                     </div>
                     {target && (
@@ -1068,7 +1057,7 @@ export function AdaptProductionStage({
                             card?.querySelector('textarea')?.focus({ preventScroll: true });
                             card?.scrollIntoView({ block: 'center' });
                           });
-                        }}>{canAdjust && !revision ? '带入导演调整' : '查看这一镜'}</Button>
+                        }}>{canAdjust && !revision ? copy.useInDirectorRevision : copy.viewThisShot}</Button>
                     )}
                   </div>
                 );
@@ -1081,10 +1070,9 @@ export function AdaptProductionStage({
       <section className="adp-block">
         <div className="adp-block-head">
           <div className="adp-heading">
-            <h2 className="adp-section-title">逐镜进度</h2>
+            <h2 className="adp-section-title">{copy.shotProgress}</h2>
             <span className="adp-note">
-              {stats.vidDone} / {stats.vidTotal} 镜已出视频 · 每一镜都可以单独重拍
-            </span>
+              {stats.vidDone} / {stats.vidTotal}{copy.shotsHaveVideoEachShotCan}</span>
           </div>
         </div>
 
@@ -1112,7 +1100,7 @@ export function AdaptProductionStage({
             const adjustable = canRevise(num);
             const reviewingShot = adjustable && revision?.number === num;
             const direction = vidNode?.data.adaptDirection;
-            const shotLabel = direction ? '改拍 · ' + direction.summary : direct ? '原分镜 · ' + shot.title : shot.title;
+            const shotLabel = direction ? copy.reshoot + direction.summary : direct ? copy.originalShot + shot.title : shot.title;
             const original = recoveries.find(order => order.nodeId === vidNode?.id);
             const switched = switchedShotOrder(original, vidNode, canvas, activeVideoModel);
             const checkingOrder = isGenerating && errNode === vidNode &&
@@ -1125,20 +1113,20 @@ export function AdaptProductionStage({
             const editKey = num + '/' + review?.frameId + '/' + review?.key;
             const correction = frameEdits[editKey] ?? review?.correction ?? '';
             const statusText = original || checkingOrder
-              ? (original?.pending || checkingOrder ? '订单待确认' : '待取回') + (vidUrl ? ' · 显示上次视频' : '')
-              : queued ? (queued.choice === 'redraw' ? '已排队重画' : '已排队拍摄')
-              : policyHold ? '需要调整' : held ? '首帧待确认' : redrawn ? '已重画 · 待复核'
+              ? (original?.pending || checkingOrder ? copy.orderPendingConfirmation : copy.readyToRetrieve) + (vidUrl ? copy.showingPreviousVideo : '')
+              : queued ? (queued.choice === 'redraw' ? copy.redrawQueued : copy.shootQueued)
+              : policyHold ? copy.needsAdjustment : held ? copy.firstFrameAwaitingApproval : redrawn ? copy.redrawnAwaitingReview
               : vidRunning
-                ? '生成视频中…'
+                ? copy.generatingVideo2
                 : imgRunning
-                  ? '绘制首帧中…'
+                  ? copy.generatingFirstFrame
                   : ttsRunning
-                    ? '配音中…'
-                    : errNode?.data.errorMessage?.includes('上游节点未完成') ? '等待素材' : errNode
-                      ? vidUrl ? '重拍失败 · 显示上次视频' : '生成失败'
-                      : vidUrl ? '视频已完成' : imgUrl
-                        ? '首帧已出 · 待拍视频'
-                        : '待生成';
+                    ? copy.dubbing3
+                    : errNode && isUpstreamIncomplete(errNode.data.errorMessage, errNode.data.errorCode) ? copy.waitingForAssets : errNode
+                      ? vidUrl ? copy.reshootFailedShowingPreviousVideo : copy.shotGenerationFailed
+                      : vidUrl ? copy.videoComplete : imgUrl
+                        ? copy.firstFrameReadyVideoPending
+                        : copy.notStarted;
 
             const currentVideoModel = vidNode?.data.model ?? '';
             const clipSec = vidNode?.data.outputAssets?.[0]?.durationSec;
@@ -1157,7 +1145,7 @@ export function AdaptProductionStage({
               >
                 <div className="adp-prod-shot-media">
                   {vidUrl ? (
-                    <InlineVideo src={vidUrl} label="播放" muted loop />
+                    <InlineVideo src={vidUrl} label={copy.play} muted loop />
                   ) : imgUrl ? (
                     <MediaThumbnail src={imgUrl} alt={shot.title} />
                   ) : (
@@ -1185,10 +1173,10 @@ export function AdaptProductionStage({
                   {adjustable && !reviewingShot && vidNode?.data.prompt && (
                     <div className="adp-shot-revision">
                       <details>
-                        <summary>查看当前拍法</summary>
-                        {direction && <p>原分镜 · {shot.title}</p>}
+                        <summary>{copy.viewCurrentShootingPlan}</summary>
+                        {direction && <p>{copy.originalShot2}{shot.title}</p>}
                         {direction?.action || vidNode.data.prompt}
-                        {continuity?.status === 'observed' && continuity.ending && <p>实际收尾 · {continuity.ending}</p>}
+                        {continuity?.status === 'observed' && continuity.ending && <p>{copy.actualEnding}{continuity.ending}</p>}
                       </details>
                     </div>
                   )}
@@ -1201,51 +1189,51 @@ export function AdaptProductionStage({
                   {held ? (
                     <div className="adp-frame-check">
                       <label>
-                        <strong>重画建议</strong>{!queued && !isRunning && <span> · 可修改</span>}
+                        <strong>{copy.redrawSuggestion}</strong>{!queued && !isRunning && <span>{copy.editable}</span>}
                         <textarea className="adp-inline" rows={4} maxLength={600}
-                          aria-label={'第 ' + num + ' 镜重画建议'} data-testid="adapt-frame-correction"
-                          value={correction} readOnly={Boolean(queued || isRunning)} placeholder="写下希望调整的画面"
+                          aria-label={copy.redrawSuggestionForShot(num)} data-testid="adapt-frame-correction"
+                          value={correction} readOnly={Boolean(queued || isRunning)} placeholder={copy.describeHowToChangeTheImage}
                           onChange={e => {
                             const text = e.currentTarget.value;
                             setFrameEdits(prev => ({ ...prev, [editKey]: text }));
                           }} />
                       </label>
                       <details open={!review?.correction}>
-                        <summary>为什么暂停这一镜</summary>
+                        <summary>{copy.whyThisShotWasPaused}</summary>
                         {frameReason(vidNode?.data.errorMessage)}
                       </details>
                       {busy && !isRunning && <p role="status">
-                        {queued ? '本轮结束后自动' + (queued.choice === 'redraw' ? '重画首帧' : '保留首帧并拍摄') + '。离开本页会取消排队。'
-                          : cancelling ? '正在停止生成…'
-                          : savingSettings ? '正在保存拍摄设置…'
-                          : (stats.runningVidNums.length ? '第 ' + stats.runningVidNums.join('、') + ' 镜正在拍摄。' : '本轮还在生成。') +
-                            (canQueue ? '可先排队，本轮结束后执行。' : '结束后可处理这张首帧。')}
+                        {queued ? copy.automatically + (queued.choice === 'redraw' ? copy.redrawTheFirstFrame : copy.keepTheFirstFrameAndShoot) + copy.afterThisBatchLeavingThisPage
+                          : cancelling ? copy.stoppingGeneration
+                          : savingSettings ? copy.savingShootingSettings
+                          : (stats.runningVidNums.length ? copy.shotsBeingGenerated(stats.runningVidNums.join(copy.shotNumberSeparator)) : copy.thisBatchIsStillRunning) +
+                            (canQueue ? copy.queueAnActionNowToRun : copy.youCanEditThisFirstFrame)}
                       </p>}
                     </div>
                   ) : checkingOrder ? (
-                    <p className="adp-note">本轮结束后可查询原订单，暂时无需重拍。</p>
+                    <p className="adp-note">{copy.checkTheOriginalOrderAfterThis}</p>
                   ) : switched ? null : original ? (
-                    <p className="adp-note">{original.pending ? '订单待确认，查询后可取回已生成的视频。' : '云端已生成，取回原视频即可继续。'}</p>
+                    <p className="adp-note">{original.pending ? copy.theOrderIsUnconfirmedCheckIt : copy.theVideoIsReadyWithThe}</p>
                   ) : !redrawn && errNode ? (
-                    <p className="adp-prod-shot-err">{humanizeNodeError(errNode.data.errorMessage)}</p>
+                    <p className="adp-prod-shot-err">{humanizeNodeError(copy, zh, errNode.data.errorMessage)}</p>
                   ) : review?.status === 'unavailable' ? (
-                    <p className="adp-note">未能自动核对相邻首帧，请预览确认动作衔接。</p>
+                    <p className="adp-note">{copy.couldNotCheckAdjacentFirstFrames}</p>
                   ) : null}
 
                   {continuity?.status === 'unavailable' && (
-                    <p className="adp-note">未能自动回看这一镜的结尾，请播放检查衔接。</p>
+                    <p className="adp-note">{copy.couldNotReviewThisShotS}</p>
                   )}
                   {reviewingShot && revision && vidNode && (
                     <div className="adp-shot-revision">
                       <textarea className="adp-inline" rows={2} disabled={busy || revision.generating}
-                        aria-label={`第 ${num} 镜调整想法`} maxLength={300} value={revision.note}
-                        placeholder="想怎么改？留空由导演重新安排动作和运镜"
+                        aria-label={copy.revisionIdeaForShot(num)} maxLength={300} value={revision.note}
+                        placeholder={copy.whatShouldChangeLeaveBlankTo}
                         onChange={e => setRevision({ number: num, note: e.target.value, filmAssetId: revision.filmAssetId })} />
                       {revision.error && <p role="alert" className="adp-prod-shot-err">{revision.error}</p>}
                       {revision.proposal && (
                         <>
                           <p>{revision.proposal.summary}</p>
-                          <details><summary>查看拍摄提示词</summary>{revision.proposal.prompt}</details>
+                          <details><summary>{copy.viewShootingPrompt}</summary>{revision.proposal.prompt}</details>
                         </>
                       )}
                       <div className="adp-row">
@@ -1257,15 +1245,15 @@ export function AdaptProductionStage({
                               if (!proposal) return;
                               setRevision(undefined);
                               void handleRunSingleNode(vidNode.id, { prompt: proposal.prompt });
-                            }}>采用并重拍这一镜</Button>
+                            }}>{copy.applyAndReshootThisShot}</Button>
                         ) : (
                           <Button type="button" size="sm" variant="secondary" loading={revision.generating}
                             disabled={busy || revision.generating} onClick={() => void proposeShot()}>
-                            {revision.generating ? '导演正在调整…' : '生成改拍方案'}
+                            {revision.generating ? copy.revisingTheShot : copy.generateANewShootingPlan}
                           </Button>
                         )}
                         <Button type="button" size="sm" variant="ghost" disabled={revision.generating}
-                          onClick={() => setRevision(undefined)}>取消</Button>
+                          onClick={() => setRevision(undefined)}>{copy.cancel}</Button>
                       </div>
                     </div>
                   )}
@@ -1273,7 +1261,7 @@ export function AdaptProductionStage({
                     {!original && !checkingOrder && adjustable && !reviewingShot && (errNode ? errNode === vidNode : vidUrl) && (
                       <Button type="button" variant="secondary" size="sm"
                         disabled={busy || revision?.generating} icon={<Wand2 size={12} aria-hidden="true" />}
-                        onClick={() => setRevision({ number: num, note: '' })}>导演调整这一镜</Button>
+                        onClick={() => setRevision({ number: num, note: '' })}>{copy.reviseThisShot}</Button>
                     )}
                     {checkingOrder ? null : switched && vidNode ? (
                       <ShotOrderChoice number={num} order={switched.order} busy={busy} onCheck={() => retrieveOriginal(switched.id)}
@@ -1281,28 +1269,26 @@ export function AdaptProductionStage({
                     ) : original ? (
                       <Button type="button" variant="secondary" size="sm" disabled={busy}
                         data-testid={'adapt-recover-video-' + num}
-                        aria-label={'第 ' + num + ' 镜' + (original.pending ? '查询原订单' : '取回原视频')}
+                        aria-label={copy.shotPrefix + num + copy.orderShotSeparator + (original.pending ? copy.checkOriginalOrder : copy.retrieveOriginalVideo)}
                         onClick={() => retrieveOriginal(original.id)}>
-                        {original.pending ? '查询原订单' : '取回原视频'}
+                        {original.pending ? copy.checkOriginalOrder : copy.retrieveOriginalVideo}
                       </Button>
                     ) : policyHold && (!adjustable || errNode !== vidNode) ? (
-                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onOpenCanvas}>
-                        去画布调整内容
-                      </Button>
+                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onOpenCanvas}>{copy.adjustContentInCanvas}</Button>
                     ) : reviewingShot || policyHold ? null : queued ? (
                       <Button type="button" variant="secondary" size="sm" data-testid="adapt-cancel-frame"
-                        onClick={() => setFrameQueue(prev => prev.filter(item => item !== queued))}>取消排队</Button>
+                        onClick={() => setFrameQueue(prev => prev.filter(item => item !== queued))}>{copy.removeFromQueue}</Button>
                     ) : held && imgNode && vidNode ? (
                       <>
                         <Button type="button" variant="secondary" size="sm" disabled={(busy && !canQueue) || !correction.trim()}
                           icon={<ImageGenerate size={13} aria-hidden="true" />}
                           data-testid="adapt-redraw-frame" onClick={() => chooseFrame(num, 'redraw', correction.trim())}>
-                          {canQueue ? '按建议排队重画' : '按建议重画首帧'}
+                          {canQueue ? copy.queueSuggestedRedraw : copy.redrawTheFirstFrameAsSuggested}
                         </Button>
                         <Button type="button" variant="ghost" size="sm" disabled={busy && !canQueue}
                           icon={<VideoGenerate size={13} aria-hidden="true" />}
                           data-testid="adapt-keep-frame" onClick={() => chooseFrame(num, 'keep')}>
-                          {canQueue ? '保留并排队拍摄' : '保留首帧并拍摄'}
+                          {canQueue ? copy.keepFirstFrameAndQueueShooting : copy.keepFirstFrameAndShoot}
                         </Button>
                       </>
                     ) : redrawn && vidNode ? (
@@ -1310,9 +1296,7 @@ export function AdaptProductionStage({
                         type="button" variant="secondary" size="sm" disabled={busy}
                         icon={<VideoGenerate size={13} aria-hidden="true" />}
                         onClick={() => void runBatch('retry', [vidNode.id])}
-                      >
-                        复核并拍摄
-                      </Button>
+                      >{copy.reviewAndShoot}</Button>
                     ) : errNode ? (
                       <>
                         <Button
@@ -1333,9 +1317,7 @@ export function AdaptProductionStage({
                               void handleRunSingleNode(errNode.id);
                             }
                           }}
-                        >
-                          重试这一镜
-                        </Button>
+                        >{copy.retryThisShot}</Button>
                         {!settings.videoModelMode && !shot.lines && errNode.id === vidNode?.id && catalog.videoModel.some(m => m.id === fallbackVideoModel) && (
                           <Button
                             type="button"
@@ -1346,9 +1328,7 @@ export function AdaptProductionStage({
                             onClick={() =>
                               void handleRunSingleNode(errNode.id, { model: fallbackVideoModel })
                             }
-                          >
-                            换 {fallbackVideoLabel} 重拍
-                          </Button>
+                          >{copy.replace}{fallbackVideoLabel}{copy.reshoot2}</Button>
                         )}
                       </>
                     ) : vidNode && (imgUrl || direct) ? (
@@ -1367,7 +1347,7 @@ export function AdaptProductionStage({
                           )
                         }
                       >
-                        {vidUrl ? '重拍视频' : '单拍这一镜'}
+                        {vidUrl ? copy.reshootVideo : copy.shootOnlyThisShot}
                       </Button>
                     ) : imgNode ? (
                       <Button
@@ -1384,9 +1364,7 @@ export function AdaptProductionStage({
                               : undefined,
                           )
                         }
-                      >
-                        先画这一镜首帧
-                      </Button>
+                      >{copy.generateTheFirstFrameForThis}</Button>
                     ) : null}
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+import { enRemakeWorkspace } from './remake-workspace.ts';
 import { enRemakeInput } from './remake-input.ts';
 import { mcpEn } from './mcp-session.ts';
 import { enTelemetry } from './telemetry.ts';
@@ -9,6 +10,7 @@ import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
 export const en = {
+  remakeWorkspace: enRemakeWorkspace,
   review: { captions: 'Subtitles', version: 'Version', download: 'Download' },
   codexImage: { unavailable: 'Codex Image is unavailable on this OpenTV host.', textOnly: 'Codex Image only supports Text to Image.' },
   otherVideoModels: 'Other models',

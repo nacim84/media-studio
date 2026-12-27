@@ -1,3 +1,4 @@
+import { zhRemakeWorkspace } from './remake-workspace-zh.ts';
 import { zhRemakeInput } from './remake-input.ts';
 import { mcpZh } from './mcp-session.ts';
 import { zhTelemetry } from './telemetry.ts';
@@ -9,6 +10,7 @@ import { zhStageActors, zhStageRecording } from './stage3d.ts';
 import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
 export const zh = {
+  remakeWorkspace: zhRemakeWorkspace,
   review: { captions: '字幕', version: '版本', download: '下载' },
   codexImage: { unavailable: '当前 OpenTV 主机无法使用 Codex Image。', textOnly: 'Codex Image 仅支持文生图。' },
   otherVideoModels: '其他模型',

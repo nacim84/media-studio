@@ -23,7 +23,7 @@ import { membership } from '@/i18n/membership';
 import { isPaidMultimodalPlan } from '@/utils/monetization';
 import { planLabel, useAppStore } from '@/store/useAppStore';
 import { useI18n } from '@/store/useI18n';
-import { formatUserError, isContentSafetyError } from '@/utils/errorDisplay';
+import { formatUserError, isContentSafetyError, isUpstreamIncomplete } from '@/utils/errorDisplay';
 import { AttributedOutboundLink } from '../../common/AttributedOutboundLink';
 import { createTrackingEntryId, trackUiClick } from '@/tracking/tracert';
 import { useElementViewed } from '@/tracking/useElementViewed';
@@ -484,12 +484,12 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
             : isOtherWorkspaceTierFailure
               ? errorMessage
               : mediaLimitErr ??
-                formatUserError(errorMessage || errorSummary, isZh ? 'zh-CN' : 'en-US', {
+                formatUserError(errorMessage || errorSummary, locale, {
                   errorCode: data.errorCode,
                   context: 'node',
                 });
         return (
-        <div role="alert" className="otv-node-error-strip nodrag" title={errorMessage || errorSummary}>
+        <div role="alert" className="otv-node-error-strip nodrag" title={isUpstreamIncomplete(errorMessage, data.errorCode) ? displayError : errorMessage || errorSummary}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-6)', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--od-space-6)' }}>
               <RiErrorWarningLine size={12} className="otv-node-error-icon" />

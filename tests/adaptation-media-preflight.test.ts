@@ -74,6 +74,29 @@ test('adaptation refreshes OD once before submitting any upstream images, preser
   assert.equal(requests.length, 4);
 });
 
+test('a failed upstream asset leaves a stable recovery code on its dependent node', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'otv-upstream-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({
+    name: 'Upstream failure', tags: ['adaptation'],
+    initialNodes: [media('frame', 'mock-image'), media('shot', 'mock-video', 'video')],
+    initialEdges: [{ id: 'edge', source: 'frame', target: 'shot' }],
+  });
+  const generateVideo = t.mock.fn(async () => { throw new Error('unexpected dispatch'); });
+  const executor = new WorkflowExecutor(store, {
+    async generateImage() { throw new Error('mock generation failure'); },
+    generateVideo,
+    async generateAudio() { throw new Error('unexpected audio'); },
+    async generateText() { throw new Error('unexpected text'); },
+  });
+  await executor.runWorkflow(project.id, canvas.id, { all: true, stopOnError: false });
+  assert.equal(generateVideo.mock.callCount(), 0);
+  const shot = (await store.getCanvas(project.id, canvas.id)).nodes.find(node => node.id === 'shot');
+  assert.equal(shot?.data.status, 'error');
+  assert.equal(shot?.data.errorCode, 'upstream_incomplete');
+});
+
 test('preflight respects provider pins, disabled models, catalog outages, aliases and cancellation', async () => {
   const { preflight, models, warnings, requests } = catalog();
   const audio = media('line', 'opendesign:voice', 'audio');

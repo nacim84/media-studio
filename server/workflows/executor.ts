@@ -14,6 +14,7 @@ import { type ExpectedVideoSpecs, type VideoSpec, parseWorkflowScope } from '../
 import { editorRenderSettings } from './editor-render.ts';
 import { repairOnce } from '../remake/retake.ts';
 import { captureEnding, filmSequence, noteEnding, priorState, productionSequence, reviewFilm, shootingSchedule } from '../remake/production-review.ts';
+import type { RemakeReviewLocale } from '../../shared/remake-types.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { reviewKeyframes, type FrameReview, type FrameReviewer } from '../remake/keyframe-review.ts';
 import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
@@ -84,7 +85,6 @@ import {
   type TrackingRunScope,
 } from '../../shared/tracking-config.ts';
 import type { OpenTvTracker, RequestTrackingContext } from '../tracking.ts';
-
 export interface ExecutionTrackingContext {
   ctx?: RequestTrackingContext;
   caller?: TrackingCaller;
@@ -92,14 +92,12 @@ export interface ExecutionTrackingContext {
   turnId?: string;
   runScope?: TrackingRunScope;
 }
-
 export interface GeneratedMediaOutput {
   buffer: Buffer;
   filename?: string;
   mimeType?: string;
   url?: string;
 }
-
 export interface NodeModelValidationContext {
   requireProvider?: boolean;
   imagePaths?: string[];
@@ -235,6 +233,7 @@ export interface ProviderGatewayLike extends AudioModelSource {
 }
 
 export interface RunNodeOptions extends ExecutionOptions {
+  reviewLocale?: RemakeReviewLocale;
   confirmedVideoOrderId?: string;
   canAccessProject?: ProjectAccess;
   expectedVideoSpecs?: ExpectedVideoSpecs;
@@ -272,6 +271,7 @@ export interface RunNodeOptions extends ExecutionOptions {
 }
 
 export interface RunWorkflowOptions extends ExecutionOptions {
+  reviewLocale?: RemakeReviewLocale;
   canAccessProject?: ProjectAccess;
   expectedVideoSpecs?: ExpectedVideoSpecs;
   reviewedOverrides?: ReadonlyMap<string, RunChoice>;
@@ -3189,7 +3189,7 @@ export class WorkflowExecutor {
           const timeline = await filmSequence(this.store, project.id, canvas, upstream.videoClipPaths);
           if (timeline) {
             reportDirection('正在审片，核对整集动作、声音和镜头衔接…');
-            const result = await reviewFilm(timeline, absOutputPath, stitched.durationSec, reader, controller.signal);
+            const result = await reviewFilm(timeline, absOutputPath, stitched.durationSec, reader, controller.signal, options.reviewLocale);
             updatePatch.adaptFilmReview = { assetId: registered.id, ...result };
           } else {
             updatePatch.adaptFilmReview = { assetId: registered.id, status: 'unavailable', issues: [] };
@@ -4113,7 +4113,7 @@ export class WorkflowExecutor {
           if (!recovering(node) && incoming.get(node.id)?.some(id => unavailable.has(id))) {
             unavailable.add(node.id);
             await this.setNodeStatus(project.id, initialCanvas.id, node.id, 'error', {
-              errorMessage: '上游节点未完成，已跳过。请先重试失败的上游节点。',
+              errorCode: 'upstream_incomplete', errorMessage: 'Skipped because an upstream node did not finish. Retry that node first.',
             }, undefined, revision, jobId);
           } else {
             ready.push(node);
@@ -4320,7 +4320,7 @@ export class WorkflowExecutor {
                   rejected = true;
                   if (failedCanvas) lastRejectedCanvas = failedCanvas;
                 },
-                checkAccount: options.checkAccount,
+                checkAccount: options.checkAccount, reviewLocale: options.reviewLocale,
                 authorizedNodeIds: options.authorizedNodeIds,
                 requiredProviderId: options.requiredProviderId,
                 requiredProviderIds: options.requiredProviderIds,
@@ -4556,7 +4556,7 @@ export class WorkflowExecutor {
           project, canvas: finalCanvas, store: this.store, providers: this.providers,
           // Checking a paid order cannot authorize an automatic paid retake.
           selected: new Set([...(targetIds ?? known)].filter(id => !recoveredVideos.has(id))),
-          key: workflowIdempotencyKey, signal, check, asRef: toAssetRef,
+          key: workflowIdempotencyKey, signal, check, asRef: toAssetRef, reviewLocale: options.reviewLocale,
           tracker: this.tracker,
           tracking: options.tracking,
           report: message => { job = this.upsertJob({ ...job, progress: 98, message }); },

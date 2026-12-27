@@ -193,7 +193,7 @@ test('canvas and workflow requests require an explicit target and the captured r
   await api.saveCanvas('p', { id: 'c', revision: 'r0' }, 'page');
   await api.runNode('p', 'c', 'shot', { prompt: 'Rain' }, 'r1', 'account-1');
   await api.runWorkflow('p', 'c', { all: true }, 'r2', 'account-2');
-  await api.runWorkflow('p', 'c', { nodeIds: ['shot'] }, 'r3');
+  await api.runWorkflow('p', 'c', { nodeIds: ['shot'] }, 'r3', undefined, undefined, undefined, 'fr-FR');
   await api.selectNodeTake('p', 'c', 'shot', 0, 'r4');
   assert.deepEqual(polls, [1, 2, 3].map(id => '/api/jobs/job-' + id + '?projectId=p'));
   assert.deepEqual(scopes.slice(1, 4), ['account-1', 'account-2', 'local']);
@@ -201,7 +201,7 @@ test('canvas and workflow requests require an explicit target and the captured r
     { id: 'c', revision: 'r0', clientSaveId: 'page', expectedRevision: 'r0', preserveLipsyncConflicts: true },
     { prompt: 'Rain', expectedRevision: 'r1' },
     { all: true, expectedRevision: 'r2' },
-    { nodeIds: ['shot'], expectedRevision: 'r3' },
+    { nodeIds: ['shot'], expectedRevision: 'r3', reviewLocale: 'fr-FR' },
     { expectedRevision: 'r4' },
   ]);
 });
