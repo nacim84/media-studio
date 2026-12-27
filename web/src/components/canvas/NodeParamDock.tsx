@@ -115,7 +115,7 @@ import type {
   ModelModality,
   Stage3DState,
 } from '@shared/types';
-import { buildLocalCodingAgentModels } from '@shared/local-agent-models';
+import { ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, buildLocalCodingAgentModels, isCodexMediaModel } from '@shared/local-agent-models';
 import { api } from '@/api/client';
 import { modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
@@ -1263,7 +1263,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     const q = modelSearch.trim().toLowerCase();
     const list = (modelTab === 'text' ? textModels : models).filter((m) => {
       if (m.modality !== modelTab) return false;
-      if (strictVideoMode && m.modality === 'video' && !modelSupportsMode(m, 'video', strictVideoMode)) return false;
+      if (strictVideoMode && m.modality === 'video' && !isCodexMediaModel(m.id) && !modelSupportsMode(m, 'video', strictVideoMode)) return false;
       if (!q) return true;
       return (
         m.displayName.toLowerCase().includes(q) ||
@@ -1283,29 +1283,21 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     });
   }, [models, textModels, modelTab, modelSearch, accountStatus?.signedIn, atlasHasApiKey, strictVideoMode]);
   const { compatibleModels, incompatibleModels } = useMemo(() => {
-    if (node.type !== 'video' || modelTab !== 'video' || !activeVideoMode || strictVideoMode) {
-      return {
-        compatibleModels: filteredModels,
-        incompatibleModels: [] as IncompatibleModelEntry[],
-      };
-    }
-    const compatible: ModelDescriptor[] = [];
-    const incompatible: IncompatibleModelEntry[] = [];
-    for (const m of filteredModels) {
-      const plan = resolveVideoModelSelectionPlan({
-        model: m,
-        currentMode: activeVideoMode,
-        media: videoMediaInputs,
-        isZh,
-      });
-      if (plan.compatible) {
-        compatible.push(m);
-      } else {
-        incompatible.push({ model: m, plan });
-      }
-    }
-    return { compatibleModels: compatible, incompatibleModels: incompatible };
-  }, [node.type, modelTab, activeVideoMode, strictVideoMode, filteredModels, videoMediaInputs, isZh]);
+    const incompatibleModels: IncompatibleModelEntry[] = [];
+    if (node.type !== 'video' || modelTab !== 'video' || !activeVideoMode) return { compatibleModels: filteredModels, incompatibleModels };
+    const { imageCount, videoCount, audioCount } = videoMediaInputs;
+    const compatibleModels = filteredModels.filter((model) => {
+      const plan = resolveVideoModelSelectionPlan({ model, currentMode: activeVideoMode, media: videoMediaInputs, isZh });
+      const blockedReason = model.id === ASTRA_SCENE_MODEL_ID && imageCount + videoCount + audioCount > 0
+        ? translations.astraScene.removeMedia
+        : model.id === CODEX_VIDEO_MODEL_ID && (imageCount + videoCount > 1 || audioCount > 0)
+          ? translations.codexVideo.singleInput : undefined;
+      if (plan.compatible && !blockedReason) return true;
+      incompatibleModels.push({ model, plan, blockedReason });
+      return false;
+    });
+    return { compatibleModels, incompatibleModels };
+  }, [node.type, modelTab, activeVideoMode, filteredModels, videoMediaInputs, isZh, translations]);
 
   const modeOptions = useMemo<Array<{ id: GenerationMode; label: string }>>(() => {
     if (node.type === 'video') {

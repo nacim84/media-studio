@@ -5,8 +5,9 @@ import { en } from './en.ts';
 export const fr = {
   ...en,
   codexImage: { unavailable: 'Codex Image est indisponible sur ce serveur OpenTV.', textOnly: 'Codex Image génère uniquement à partir de texte.' },
-  codexVideo: { unavailable: 'Codex Vidéo est indisponible sur ce serveur OpenTV.', inputMode: 'Pour Codex Vidéo, choisissez le mode Première image ou Montage vidéo.', silent: 'Codex Vidéo exporte des clips muets. Désactivez la génération audio.' },
-  astraScene: { unavailable: 'Le service de rendu Blender isolé est indisponible.', inputMode: 'Pour Astra / Blender, choisissez Texte vers vidéo.', silent: 'Désactivez la génération audio pour Astra / Blender.', spec: 'Astra / Blender ne prend que du texte et rend un clip muet de 5 secondes en 360p, au format 16:9.' },
+  otherVideoModels: 'Autres modèles',
+  codexVideo: { unavailable: 'Codex Vidéo est indisponible sur ce serveur OpenTV.', inputMode: 'Pour Codex Vidéo, choisissez le mode Première image ou Montage vidéo.', silent: 'Codex Vidéo exporte des clips muets. Désactivez la génération audio.', singleInput: 'Pour utiliser Codex Vidéo, gardez une seule image ou vidéo en entrée et retirez les entrées audio.' },
+  astraScene: { unavailable: 'Le service de rendu Blender isolé est indisponible.', inputMode: 'Pour Astra / Blender, choisissez Texte vers vidéo.', silent: 'Désactivez la génération audio pour Astra / Blender.', spec: 'Astra / Blender ne prend que du texte et rend un clip muet de 5 secondes en 360p, au format 16:9.', removeMedia: 'Pour utiliser Astra / Blender, retirez les médias en entrée. Les connexions de texte peuvent rester.' },
   app: {
     ...en.app,
     tagline: 'Studio de création vidéo et de séries courtes par IA, local et piloté par agents',

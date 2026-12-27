@@ -8,6 +8,7 @@ import { createServer } from '../server/index.ts';
 import { toAssetRef } from '../server/projects/asset-paths.ts';
 import { ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID, CODEX_VIDEO_MODES } from '../shared/local-agent-models.ts';
 import type { CanvasNodeData, ModelDescriptor } from '../shared/types.ts';
+import { getTranslations } from '../web/src/i18n/index.ts';
 import { browserTestConfig, launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
 
 const codexImage: ModelDescriptor = {
@@ -33,7 +34,9 @@ const astraScene: ModelDescriptor = {
   capabilities: { resolutions: ['360p'], defaultResolution: '360p', durations: [5], defaultDuration: 5, aspectRatios: ['16:9'], defaultAspectRatio: '16:9' },
 };
 
-for (const [type, model] of [['image', codexImage], ['video', codexVideo], ['video', astraScene]] as const) test(`select ${model.name} on a ${type} node without OpenDesign sign-in`, async t => {
+for (const [type, model, chained] of [
+  ['image', codexImage, false], ['video', codexVideo, false], ['video', astraScene, false], ['video', codexVideo, true],
+] as const) test(`select ${model.name} on a ${chained ? 'chained ' : ''}${type} node without OpenDesign sign-in`, async t => {
   const executablePath = resolveChromeBinary();
   const webDistDir = path.resolve('web/dist');
   if (!executablePath || !existsSync(path.join(webDistDir, 'index.html'))) return t.skip('Requires a built web/dist and Chrome');
@@ -55,7 +58,9 @@ for (const [type, model] of [['image', codexImage], ['video', codexVideo], ['vid
   t.after(() => browser.close());
   const { project, canvas } = await handle.store.createProject({ name: `${model.name} example` });
   const data: Partial<CanvasNodeData> = { prompt: 'Alpine sunrise', mode: 'text-to-image' };
-  if (model.id === ASTRA_SCENE_MODEL_ID) {
+  if (chained) {
+    Object.assign(data, { prompt: 'Fade to black', mode: 'video-extend' });
+  } else if (model.id === ASTRA_SCENE_MODEL_ID) {
     Object.assign(data, { prompt: 'A flower moving in a gentle breeze', mode: 'text-to-video' });
   } else if (type === 'video') {
     const source = await handle.store.saveAssetBuffer(project.id, {
@@ -65,6 +70,10 @@ for (const [type, model] of [['image', codexImage], ['video', codexVideo], ['vid
     Object.assign(data, { prompt: 'Slow zoom in', mode: 'image-to-video', inputAssets: [toAssetRef(source)] });
   }
   const { node } = await handle.store.addNode(project.id, canvas.id, { type, position: { x: 290, y: 180 }, data });
+  if (chained) {
+    const { node: source } = await handle.store.addNode(project.id, canvas.id, { type: 'video', position: { x: -40, y: 180 }, data: { mode: 'text-to-video' } });
+    await handle.store.updateCanvas(project.id, canvas.id, { edges: [{ id: 'clip', source: source.id, target: node.id, sourceHandle: 'out', targetHandle: 'video' }] });
+  }
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   await page.setViewport({ width: 1280, height: 800 });
@@ -74,13 +83,14 @@ for (const [type, model] of [['image', codexImage], ['video', codexVideo], ['vid
     const requestUrl = new URL(req.url());
     if (requestUrl.origin !== url) { void req.abort(); return; }
     if (requestUrl.pathname === '/api/models') {
-      void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ models: available ? [model] : [] }) });
+      const models = !available ? [] : chained ? [codexVideo, astraScene] : [model];
+      void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ models }) });
       return;
     }
     void req.continue();
   });
   const picker = '[data-testid="dock-models-btn"]';
-  const codex = `[data-testid="dock-local-agent-${model.id}"]`;
+  const codex = `[data-testid="${chained ? 'dock-model-switch' : 'dock-local-agent'}-${model.id}"]`;
   async function openPicker() {
     await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`, { waitUntil: 'domcontentloaded' });
     const nodeSelector = `[data-id="${node.id}"]`;
@@ -92,21 +102,35 @@ for (const [type, model] of [['image', codexImage], ['video', codexVideo], ['vid
   await openPicker();
   assert.equal(await page.$(codex), null);
   const captures = browserTestConfig.screenshots;
-  const captureName = model.id === ASTRA_SCENE_MODEL_ID ? 'astra-scene' : `codex-${type}`;
+  const captureName = chained ? 'astra-chained' : model.id === ASTRA_SCENE_MODEL_ID ? 'astra-scene' : `codex-${type}`;
   if (captures) await page.screenshot({ path: path.join(captures, `${captureName}-before.png`) });
   available = true;
   await openPicker();
+  if (captures && chained) await page.screenshot({ path: path.join(captures, `${captureName}-with-catalog.png`) });
   await page.waitForSelector(codex, { visible: true });
+  if (chained) {
+    const blockedRows = '[data-testid="dock-models-popover"] [data-compatible="false"][data-available="false"]';
+    const reasons = await page.$$eval(blockedRows, rows => rows.map(row => row.textContent));
+    const { removeMedia } = getTranslations('zh-CN').astraScene;
+    assert.ok(reasons.some(text => text?.includes(astraScene.displayName) && text.includes(removeMedia)));
+  }
   if (captures) await page.screenshot({ path: path.join(captures, `${captureName}-after.png`) });
   const save = page.waitForResponse(response => response.ok() && response.request().method() === 'PUT' &&
     new URL(response.url()).pathname === `/api/projects/${project.id}/canvases/${canvas.id}`);
   await page.click(codex);
   await save;
-  await page.waitForFunction(() => {
-    const button = document.querySelector<HTMLButtonElement>('[data-testid="dock-run-btn"]');
-    return button && !button.disabled;
-  });
-  const { nodes: [saved] } = await handle.store.getCanvas(project.id, canvas.id);
+  if (!chained) {
+    await page.waitForFunction(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-testid="dock-run-btn"]');
+      return button && !button.disabled;
+    });
+  }
+  const updated = await handle.store.getCanvas(project.id, canvas.id);
+  const saved = updated.nodes.find(item => item.id === node.id)!;
+  if (chained) {
+    assert.equal(saved.data.mode, 'video-to-video');
+    assert.deepEqual(updated.edges.map(edge => [edge.id, edge.targetHandle]), [['clip', 'video']]);
+  }
   assert.equal(saved.data.model, model.id);
   assert.equal(saved.data.providerId, model.providerId);
   if (type === 'video') assert.equal(saved.data.resolution, model.capabilities?.defaultResolution);

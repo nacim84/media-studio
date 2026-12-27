@@ -14,12 +14,14 @@ import type { AccountStatus, ModelDescriptor, ModelModality, ProviderConfig } fr
 import { ModelAvatar } from '@/components/common/BrandIcons';
 import { AttributedOutboundLink } from '@/components/common/AttributedOutboundLink';
 import { modelKey } from '@/platform/models';
+import { useI18n } from '@/store/useI18n';
 import { hasConfiguredByokProvider, isPaidMultimodalPlan } from '@/utils/monetization';
 import type { VideoModelSelectionPlan } from './nodeModeSelection';
 
 export interface IncompatibleModelEntry {
   model: ModelDescriptor;
   plan: VideoModelSelectionPlan;
+  blockedReason?: string;
 }
 
 interface DockModelPickerContentProps {
@@ -70,6 +72,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
   onOpenLocalAgentsSettings,
 }) => {
   const view = useMembership(modelTab === 'video' && pricing && !!accountStatus?.signedIn);
+  const t = useI18n();
   const [expanded, setExpanded] = useState<string>();
   const renderModelRow = (m: ModelDescriptor) => {
     const slug = m.providerKind === 'opendesign-account' ? m.id.replace(/^opendesign:/, '') : undefined;
@@ -168,14 +171,13 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
     </div>;
   };
 
-  const renderIncompatibleModelRow = ({ model: m, plan }: IncompatibleModelEntry) => {
-    const available = isModelAvailable(m);
+  const renderIncompatibleModelRow = ({ model: m, plan, blockedReason }: IncompatibleModelEntry) => {
+    const providerAvailable = isModelAvailable(m);
+    const available = providerAvailable && !blockedReason;
     const meta = getModelPresentation(m);
     const primaryTag = meta.tags[0];
-    const note =
-      !available && m.disabledReason
-        ? m.disabledReason
-        : plan.incompatibilityNote || (isZh ? meta.summaryZh : meta.summaryEn);
+    const note = (!providerAvailable && (m.disabledReason || m.unavailableReason)) || blockedReason || plan.incompatibilityNote ||
+      (isZh ? meta.summaryZh : meta.summaryEn);
 
     return (
       <div
@@ -183,7 +185,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
         data-available={available ? 'true' : 'false'}
         data-compatible="false"
         data-target-mode={plan.targetMode}
-        data-model-group="cloud"
+        data-model-group={m.providerKind === 'local-agent' ? 'local-agent' : 'cloud'}
         title={note}
         className={cn(
           'otv-model-row otv-model-row--incompatible',
@@ -366,9 +368,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
                   className="otv-mention-section-label otv-mention-section-label--spaced"
                   data-testid="dock-incompatible-models-group"
                 >
-                  {isZh
-                    ? `其他模型（不支持「${activeModeLabel}」）`
-                    : `Other models (${activeModeLabel} unsupported)`}
+                  {t.otherVideoModels}
                 </div>
                 {incompatibleModels.map(renderIncompatibleModelRow)}
               </>
