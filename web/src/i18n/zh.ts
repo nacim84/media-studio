@@ -12,6 +12,7 @@ export const zh = {
   review: { captions: '字幕', version: '版本', download: '下载' },
   codexImage: { unavailable: '当前 OpenTV 主机无法使用 Codex Image。', textOnly: 'Codex Image 仅支持文生图。' },
   codexVideo: { unavailable: '当前 OpenTV 主机无法使用 Codex Video。', inputMode: 'Codex Video 仅支持首帧生视频和视频编辑。', silent: 'Codex Video 仅导出无声视频，请关闭生成音频。' },
+  astraScene: { unavailable: '独立的 Blender 渲染服务不可用。', inputMode: '请为 Astra / Blender 选择文生视频模式。', silent: '请为 Astra / Blender 关闭音频生成。', spec: 'Astra / Blender 仅接受文本，输出一段 5 秒、360p、16:9 的无声视频。' },
   exportTask: zhExportTask, editorSave: zhEditorSave, stageActors: zhStageActors,
   editorCaptions: { applyAll: '应用到全部字幕', burnHint: '合成 MP4 时将字幕烧录到画面并生成 .srt 字幕文件' },
   agentStatus: {

@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["camera", "sky", "lights", "objects"],
+  "properties": {
+    "camera": { "$ref": "#/$defs/camera" },
+    "sky": { "$ref": "#/$defs/color" },
+    "lights": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/light" } },
+    "objects": { "type": "array", "minItems": 1, "maxItems": 48, "items": { "$ref": "#/$defs/object" } }
+  },
+  "$defs": {
+    "vector": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -100, "maximum": 100 } },
+    "scale": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0.001, "maximum": 30 } },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/$defs/unit" } },
+    "camera": {
+      "type": "object", "additionalProperties": false, "required": ["position", "target", "lens"],
+      "properties": {
+        "position": { "$ref": "#/$defs/vector" }, "target": { "$ref": "#/$defs/vector" },
+        "lens": { "type": "number", "minimum": 15, "maximum": 120 }
+      }
+    },
+    "light": {
+      "type": "object", "additionalProperties": false, "required": ["position", "target", "color", "power", "size"],
+      "properties": {
+        "position": { "$ref": "#/$defs/vector" }, "target": { "$ref": "#/$defs/vector" }, "color": { "$ref": "#/$defs/color" },
+        "power": { "type": "number", "minimum": 0, "maximum": 2000 }, "size": { "type": "number", "minimum": 0.05, "maximum": 20 }
+      }
+    },
+    "keyframe": {
+      "type": "object", "additionalProperties": false, "required": ["at", "position", "rotation", "scale"],
+      "properties": {
+        "at": { "$ref": "#/$defs/unit" }, "position": { "$ref": "#/$defs/vector" },
+        "rotation": { "$ref": "#/$defs/vector" }, "scale": { "$ref": "#/$defs/scale" }
+      }
+    },
+    "object": {
+      "type": "object", "additionalProperties": false,
+      "required": ["shape", "color", "roughness", "vertices", "triangles", "motion"],
+      "properties": {
+        "shape": { "type": "string", "enum": ["cube", "sphere", "cone", "cylinder", "torus", "plane", "mesh"] },
+        "color": { "$ref": "#/$defs/color" }, "roughness": { "$ref": "#/$defs/unit" },
+        "vertices": { "type": "array", "maxItems": 512, "items": { "$ref": "#/$defs/vector" } },
+        "triangles": { "type": "array", "maxItems": 1024, "items": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer", "minimum": 0, "maximum": 511 } } },
+        "motion": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/keyframe" } }
+      }
+    }
+  }
+}

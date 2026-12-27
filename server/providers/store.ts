@@ -107,7 +107,7 @@ import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, modalityForNodeType, resolveDefaultAtlasModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import {
-  CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID,
+  CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID,
   isCodexMediaModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId,
 } from '../../shared/local-agent-models.ts';
 import type { CodexMediaClient } from './codex-media.ts';
@@ -1610,8 +1610,8 @@ export class ProviderService {
     if (isCodexMediaModel(rawId)) {
       return (await import('./codex-media.ts')).resolveCodexMedia(rawId, fallbackModality, explicitProviderId, context, this.codexMediaEnv, signal);
     }
-    if (explicitProviderId === CODEX_VIDEO_PROVIDER_ID) {
-      throw new ModelUnavailableError(rawId, 'Select Codex Video explicitly. No fallback is authorized.');
+    if (explicitProviderId === CODEX_VIDEO_PROVIDER_ID || explicitProviderId === ASTRA_SCENE_PROVIDER_ID) {
+      throw new ModelUnavailableError(rawId, 'Select the Codex video model explicitly. No fallback is authorized.');
     }
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, explicitProviderId);
@@ -2342,8 +2342,8 @@ export class ProviderService {
     if (rawModel === CODEX_IMAGE_MODEL_ID && modality === 'image') {
       return { model: rawModel, providerId: CODEX_IMAGE_PROVIDER_ID };
     }
-    if (rawModel === CODEX_VIDEO_MODEL_ID && modality === 'video') {
-      return { model: rawModel, providerId: CODEX_VIDEO_PROVIDER_ID };
+    if (modality === 'video' && (rawModel === CODEX_VIDEO_MODEL_ID || rawModel === ASTRA_SCENE_MODEL_ID)) {
+      return { model: rawModel, providerId: rawModel === ASTRA_SCENE_MODEL_ID ? ASTRA_SCENE_PROVIDER_ID : CODEX_VIDEO_PROVIDER_ID };
     }
     if ((rawModel || rawProviderId === 'atlascloud') && atlasUpscalerForNode(input.nodeType, input)) {
       return { model: rawModel || undefined, providerId: 'atlascloud' };
@@ -2970,8 +2970,8 @@ export class ProviderService {
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     checkProviderSupport(provider, 'video', model.id);
     if (codex) {
-      const { renderCodexVideo } = await import('./codex-video.ts');
-      const output = await renderCodexVideo(req, codex, normalizeVideoMode(req.mode, model.id, Boolean(req.image)));
+      const output = model.id === ASTRA_SCENE_MODEL_ID ? await (await import('./astra-scene.ts')).renderAstraScene(req, codex)
+        : await (await import('./codex-video.ts')).renderCodexVideo(req, codex, normalizeVideoMode(req.mode, model.id, Boolean(req.image)));
       return {
         modelId: model.id, providerId: provider.id, estimatedCostUsd: 0,
         outputs: await saveOutputIfRequested([output], req.saveToPath),

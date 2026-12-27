@@ -19,8 +19,7 @@ import { reviewKeyframes, type FrameReview, type FrameReviewer } from '../remake
 import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
 import { MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
-import { bindExecutionProvider } from './execution-provider.ts';
-import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
+import { bindExecutionProvider, executionVideoSpec } from './execution-provider.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
 import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared/node-presets.ts';
@@ -2766,11 +2765,10 @@ export class WorkflowExecutor {
 
         const requestedModel = effectiveNode.data.model?.trim() || undefined;
         usedModel = requestedModel;
-        const durationSec = effectiveNode.data.durationSec ?? 5;
-        const aspectRatio = effectiveNode.data.aspectRatio ?? project.aspectRatio ?? '9:16';
+        const { durationSec, aspectRatio, resolution } = executionVideoSpec(effectiveNode.data, project.aspectRatio);
         resolvedTakeAspectRatio = aspectRatio;
         resolvedTakeDurationSec = durationSec;
-        if (!atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
+        resolvedTakeResolution = resolution;
         const videoPrompt =
           isTextToVideo || isLipsync || isUpscale
             ? combinedPrompt

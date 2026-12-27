@@ -24,6 +24,7 @@ services:
       HOME: /data/runtime
       FFMPEG_PATH: /usr/bin/ffmpeg
       FFPROBE_PATH: /usr/bin/ffprobe
+      OPENTV_ASTRA_SCENE_QUEUE: /data/astra-scene-queue
       OPENTV_TELEMETRY: ${OPENTV_TELEMETRY:-0}
     ports:
       - "127.0.0.1:41730:41730"
@@ -47,12 +48,33 @@ services:
       - opentv_config:/data/config
       - opentv_projects:/data/projects
       - opentv_runtime:/data/runtime
+      - astra_scene_queue:/data/astra-scene-queue
     networks:
       - opentv-net
       - dokploy-network
       - opentv-bifrost
 
+  astra-scene-renderer:
+    profiles: [astra-scene]
+    platform: linux/amd64
+    build:
+      context: ./renderer/astra-scene
+    restart: unless-stopped
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    mem_limit: 3g
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+    volumes:
+      - astra_scene_queue:/data/astra-scene-queue
+
 volumes:
+  astra_scene_queue: {}
   opentv_config:
     name: opentv-config
   opentv_projects:

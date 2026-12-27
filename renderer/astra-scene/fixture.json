@@ -1,0 +1,15 @@
+{
+  "camera": {"position": [5, -8, 4], "target": [0, 0, 1], "lens": 45},
+  "sky": [0.25, 0.4, 0.65],
+  "lights": [{"position": [2, -4, 5], "target": [0, 0, 1], "color": [1, 0.88, 0.75], "power": 550, "size": 3}],
+  "objects": [
+    {"shape": "cone", "color": [0.7, 0.04, 0.07], "roughness": 0.45, "vertices": [], "triangles": [], "motion": [
+      {"at": 0, "position": [-1, 0, 1], "rotation": [0, 0, 0], "scale": [0.6, 0.6, 1]},
+      {"at": 0.5, "position": [0, 0, 1.4], "rotation": [0, 0.5, 0], "scale": [0.6, 0.6, 1]},
+      {"at": 1, "position": [1, 0, 1], "rotation": [0, 0, 0], "scale": [0.6, 0.6, 1]}
+    ]},
+    {"shape": "plane", "color": [0.02, 0.15, 0.06], "roughness": 0.8, "vertices": [], "triangles": [], "motion": [
+      {"at": 0, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [20, 20, 1]}
+    ]}
+  ]
+}
