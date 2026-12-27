@@ -1,5 +1,5 @@
 import { KEY_REQUIRED_PRESETS } from './compatible-provider.ts';
-import { isCodexMediaModel } from './local-agent-models.ts';
+import { ASTRA_SCENE_MODEL_ID, isCodexMediaModel } from './local-agent-models.ts';
 import { DEFAULT_MODEL_BY_MODALITY } from './model-defaults.ts';
 import { atlasUpscaler } from './atlas-upscaler.ts';
 import { canUseBuiltInVoice, speechSelection, type SpeechData } from './speech-selection.ts';
@@ -245,7 +245,7 @@ export function reconcileNodeParamsForModel(
   const allowedRatios = getAllowedAspectRatios(nodeType, model, current.mode);
 
   let effectiveRatio: string | undefined = current.aspectRatio;
-  if (allowedRatios.length > 0 && effectiveRatio && !allowedRatios.includes(effectiveRatio)) {
+  if (allowedRatios.length > 0 && (effectiveRatio ? !allowedRatios.includes(effectiveRatio) : model?.id === ASTRA_SCENE_MODEL_ID)) {
     const defRatioRaw =
       nodeType === 'image'
         ? getActiveImageProfiles(model, current.mode).defaultProfile?.aspectRatio ?? caps?.defaultAspectRatio

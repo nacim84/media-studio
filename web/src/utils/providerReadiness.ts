@@ -1,6 +1,6 @@
 import type { AccountStatus, CanvasNode, ModelDescriptor, ProviderConfig } from '../../../shared/types.ts';
 import { isArkProvider, isArkVideoModel, missingArkKey, requiresCompatibleKey } from '../../../shared/compatible-provider.ts';
-import { CODEX_IMAGE_MODEL_ID, CODEX_VIDEO_MODEL_ID, isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
+import { ASTRA_SCENE_MODEL_ID, CODEX_IMAGE_MODEL_ID, CODEX_VIDEO_MODEL_ID, isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
 
 const LOCAL_ONLY_NODE_TYPES = new Set<CanvasNode['type']>([
   'editor',
@@ -19,7 +19,7 @@ export function isOpenDesignAccountEnabled(
 export function isLocalOnlyNode(node: CanvasNode): boolean {
   if (LOCAL_ONLY_NODE_TYPES.has(node.type) ||
       (node.type === 'image' && node.data.model?.trim() === CODEX_IMAGE_MODEL_ID) ||
-      (node.type === 'video' && node.data.model?.trim() === CODEX_VIDEO_MODEL_ID)) return true;
+      (node.type === 'video' && (node.data.model?.trim() === CODEX_VIDEO_MODEL_ID || node.data.model?.trim() === ASTRA_SCENE_MODEL_ID))) return true;
   if (
     node.type === 'text' &&
     !node.data.model?.trim() &&

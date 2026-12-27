@@ -135,6 +135,14 @@ Dans un nœud **Vidéo**, choisir le mode **First Frame** et connecter une image
 
 Le modèle `codex:video` utilise le même Codex CLI 0.179.0+ connecté à ChatGPT sur le serveur, et nécessite FFmpeg et ffprobe. Seuls le prompt et les paramètres du montage sont envoyés à GPT‑6.3 Astra ; les fichiers et leurs chemins ne le sont pas. OpenTV rend localement un plan limité au cadrage, zoom sur image, coupe et fondus. Il ne génère ni nouvelle scène, ni animation du sujet, ni audio. Aucun repli vers AtlasCloud ou un autre fournisseur vidéo : si Astra n’est pas accessible au compte ou rejette le montage demandé, le nœud échoue sans le remplacer par un autre modèle.
 
+### Créer une scène 3D animée à partir de texte avec Astra / Blender
+
+Dans Dokploy, activer le profil Compose `astra-scene` pour `docker-compose.vps.yml` sur le déploiement OpenTV x86-64 (`COMPOSE_PROFILES=astra-scene` dans **Environment** ; conserver le reste de la configuration). Déployer et vérifier que `opentv` est sain et que `astra-scene-renderer` tourne **sans réseau, sans port ni domaine public**. Ne rattacher le renderer à aucun réseau Dokploy. Le seul volume commun est la file `astra_scene_queue` ; ni les médias du projet ni le magasin Codex ne sont montés dans le renderer.
+
+Avec Codex CLI connecté à ChatGPT dans **OpenTV** (une connexion effectuée dans un conteneur de recette ne suffit pas), choisir un nœud **Vidéo → Texte vers vidéo → Codex / Astra Blender Scene** (`codex:astra-scene`). Déconnecter les médias, désactiver l’audio et lancer un seul clip en **5 s, 360p, 16:9**. Exemple : « Plan fixe sur une fleur de corail dont les pétales oscillent légèrement dans la brise, sous une lumière douce ». Suivre la progression du nœud et vérifier le MP4 dans les médias du projet.
+
+Astra reçoit uniquement le prompt et renvoie des données de scène bornées (géométrie, matériaux, éclairage, caméra et transformations animées). Aucun Python ou autre code généré n’est exécuté. Blender rend sur CPU, à raison d’un clip à la fois, avec un plafond de 25 minutes pour le rendu. Le résultat est une animation 3D procédurale, pas une garantie de photoréalisme. Ce mode utilise l’abonnement ChatGPT du serveur, sans clé API ni repli vers AtlasCloud. Pour le retirer, retirer `astra-scene` des profils dans Dokploy et arrêter le seul conteneur `astra-scene-renderer` s’il tourne encore. Conserver les volumes des projets OpenTV.
+
 ### Images Codex et montage MP4 depuis le terminal
 
 Installer [`opentv-codex-media`](../integrations/codex/opentv-codex-media/SKILL.md) dans `$CODEX_HOME/skills/opentv-codex-media/SKILL.md`, dans le conteneur et sous l'utilisateur `opentv`. Ce dossier est conservé dans `opentv-runtime`.

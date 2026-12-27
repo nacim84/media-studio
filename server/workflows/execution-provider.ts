@@ -1,6 +1,17 @@
+import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
+import { ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_SPEC } from '../../shared/local-agent-models.ts';
 import { NodeValidationError } from '../../shared/node-validation.ts';
-import type { CanvasNode } from '../../shared/types.ts';
+import type { AspectRatio, CanvasNode, CanvasNodeData } from '../../shared/types.ts';
 import type { ExecutionOptions } from './execution-guard.ts';
+
+export function executionVideoSpec(data: CanvasNodeData, projectRatio?: AspectRatio) {
+  const scene = data.model?.trim() === ASTRA_SCENE_MODEL_ID ? ASTRA_SCENE_SPEC : undefined;
+  return {
+    durationSec: data.durationSec ?? scene?.duration ?? 5,
+    aspectRatio: data.aspectRatio ?? scene?.aspectRatio ?? projectRatio ?? '9:16',
+    resolution: data.resolution ?? (atlasUpscalerId('video', data) ? undefined : scene?.resolution ?? '720p'),
+  };
+}
 
 // Use the same provider for preflight and generation without mutating the stored node.
 function hasPriorAtlasCloudTake(node: CanvasNode): boolean {

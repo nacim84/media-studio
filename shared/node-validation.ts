@@ -1,7 +1,7 @@
 import { BRAND } from './brand.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
-import { CODEX_VIDEO_MODEL_ID } from './local-agent-models.ts';
+import { codexVideoInputIssue } from './codex-video-inputs.ts';
 import { getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel, modelMatchesMediaMode } from './model-capabilities.ts';
 import { isSeedanceModel } from './compatible-provider.ts';
 import { atlasUpscalerForNode, findCuratedModel, resolveModelAlias, validUpscaleSpec } from './model-presets.ts';
@@ -58,6 +58,7 @@ export type NodeValidationReasonCode =
   | 'image_upscale_missing_source'
   | 'upscale_invalid_spec'
   | 'video_codex_edit_input'
+  | 'video_astra_scene_input'
   | 'video_t2v_missing_prompt'
   | 'video_i2v_missing_first_frame'
   | 'video_frame_reference_conflict'
@@ -153,6 +154,7 @@ const VALIDATION_MESSAGES: Record<
     en: 'Unsupported upscale setting. Select a supported scale or output resolution.',
   },
   video_codex_edit_input: { zh: codexVideoInput, en: codexVideoInput },
+  video_astra_scene_input: { zh: 'Astra / Blender requires one silent 5 s 360p 16:9 video from text only.', en: 'Astra / Blender requires one silent 5 s 360p 16:9 video from text only.' },
   video_t2v_missing_prompt: {
     zh: '文生视频模式缺少有效提示词，请输入画面描述或连接上游文本节点。',
     en: 'Text-to-video requires a prompt or an upstream text node.',
@@ -816,10 +818,8 @@ export function validateResolvedNodeInputs(
         node.data.model,
         input.directImageCount > 0,
       );
-      if (node.data.model?.trim() === CODEX_VIDEO_MODEL_ID && (!trimmedPrompt || node.data.generateAudio ||
-          input.directImageCount + input.directVideoCount > 1 || input.hasExtraReference || input.directAudioCount > 0)) {
-        return makeIssue('video_codex_edit_input', videoMode);
-      }
+      const codexIssue = codexVideoInputIssue(input, videoMode, trimmedPrompt);
+      if (codexIssue) return makeIssue(codexIssue, videoMode);
       if (videoMode === 'text-to-video') return trimmedPrompt ? null : makeIssue('video_t2v_missing_prompt', videoMode);
       if (
         (videoMode === 'image-to-video' || videoMode === 'first-last-frame') &&

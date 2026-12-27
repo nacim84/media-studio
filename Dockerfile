@@ -38,8 +38,10 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && npm install --global --no-audit --no-fund @openai/codex@0.179.0 \
   && useradd --system --uid 10001 --create-home --home-dir /data/runtime opentv \
-  && mkdir -p /data/config /data/projects /data/runtime/.codex \
-  && chown -R opentv:opentv /data
+  && mkdir -p /data/config /data/projects /data/runtime/.codex /data/astra-scene-queue \
+  && touch /data/astra-scene-queue/.volume-init \
+  && chown -R opentv:opentv /data \
+  && chmod 0700 /data/astra-scene-queue
 
 COPY --from=build --chown=opentv:opentv /app /app
 

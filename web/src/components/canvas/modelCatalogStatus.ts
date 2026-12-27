@@ -1,4 +1,4 @@
-import { CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODES, CODEX_VIDEO_PROVIDER_ID } from '../../../../shared/local-agent-models.ts';
+import { ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODES, CODEX_VIDEO_PROVIDER_ID } from '../../../../shared/local-agent-models.ts';
 import { isModelAvailable } from '../../../../shared/model-capabilities.ts';
 import { normalizeImageMode, resolveCanvasVideoMode, validateCanvasNodeInputs } from '../../../../shared/node-validation.ts';
 import type { ModelCatalogWarning, ModelModality } from '../../../../shared/types.ts';
@@ -44,18 +44,27 @@ function codexImageAvailability(
 }
 
 function codexVideoAvailability(
-  { node, currentModel, canvas, locale = 'en-US' }: EvaluateNodeModelAvailabilityInput,
+  { node, currentModel, canvas, modelId, locale = 'en-US' }: EvaluateNodeModelAvailabilityInput,
   catalogState: CatalogAvailabilityState,
 ): NodeModelAvailability {
-  const copy = getTranslations(locale).codexVideo;
-  if (!CODEX_VIDEO_MODES.some(mode => mode === resolveCanvasVideoMode(canvas, node))) {
+  const astra = modelId === ASTRA_SCENE_MODEL_ID;
+  const t = getTranslations(locale);
+  const copy = astra ? t.astraScene : t.codexVideo;
+  const mode = resolveCanvasVideoMode(canvas, node);
+  if (astra ? mode !== 'text-to-video' : !CODEX_VIDEO_MODES.some(item => item === mode)) {
     return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: copy.inputMode };
   }
-  if (currentModel?.providerId !== CODEX_VIDEO_PROVIDER_ID || !isModelAvailable(currentModel)) {
+  if (currentModel?.providerId !== (astra ? ASTRA_SCENE_PROVIDER_ID : CODEX_VIDEO_PROVIDER_ID) || !isModelAvailable(currentModel)) {
     return { ready: false, catalogState, kind: 'model_disabled', reason: currentModel?.unavailableReason ?? copy.unavailable };
   }
   if (node.data.generateAudio) {
     return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: copy.silent };
+  }
+  if (astra) {
+    const issue = validateCanvasNodeInputs(canvas, node, { models: [currentModel], locale });
+    if (issue?.code === 'video_astra_scene_input') {
+      return { ready: false, catalogState: 'ready', kind: 'model_disabled', reason: t.astraScene.spec };
+    }
   }
   return { ready: true, catalogState: 'ready' };
 }
