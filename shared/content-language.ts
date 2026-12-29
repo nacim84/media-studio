@@ -1,0 +1,1 @@
+export const storyLanguageInstruction = 'Use the language of the source story for titles, descriptions, dialogue and other generated content, unless the user explicitly requests a different output language. Preserve proper names and verbatim quotations.';

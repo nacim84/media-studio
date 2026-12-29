@@ -99,6 +99,20 @@ test('revise-shot reads one bound run, retains native speech and produces a prop
   await assertReadOnly();
 });
 
+test('revise-shot accepts a French proposal without translating the original speech', async t => {
+  const line = 'À moi de jouer.';
+  const { request, calls } = await setup(t, { line });
+  const summary = 'La comédienne hésite avant de parler.';
+  const res = await request(input, { ...safe, summary, cast: 'A short-haired actor in a grey coat.',
+    environment: 'Soft light through the side window.', action: 'The actor looks towards the audience.', camera: 'Medium shot from behind.' });
+  assert.equal(res.status, 200);
+  const { proposal } = await res.json() as { proposal: { summary: string; prompt: string } };
+  assert.match(calls[0].system, /language of the current shot/);
+  assert.equal(proposal.summary, summary);
+  assert.ok(proposal.prompt.includes(line));
+  assert.doesNotMatch(proposal.prompt, /普通话/);
+});
+
 test('a neighbouring retake supplies its accepted action without passing through video prompts', async t => {
   const { request, calls } = await setup(t, { restaged: true });
   const res = await request();

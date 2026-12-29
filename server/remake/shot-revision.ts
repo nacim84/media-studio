@@ -7,7 +7,7 @@ import { loadCreativeSopBundle } from './creative-sop.ts';
 import type { Generate } from './episode-agent.ts';
 import { RemakeError } from './url-ingest.ts';
 
-const prose = z.string().trim().min(1).max(600).regex(/\p{Script=Han}/u);
+const prose = z.string().trim().min(1).max(600);
 const proposal = z.strictObject({
   decision: z.literal('propose'),
   originalAudioSafe: z.literal(true),
@@ -87,7 +87,7 @@ export async function proposeShot(
     '只为虚构成年人物设计适宜公开展示的安全表演。重新设计具体行为，用走位、停顿、视线和空间距离表达冲突。保留原镜的起因和结果、时长、人物身份、服装环境与相邻镜头衔接。',
     '拒绝违规要求和规避审核的意图。不得沿用有问题的情节、换词掩饰、保留有害含义或复述违规细节。不得虚构角色已成年。若人物、因果或原台词、说话人、声线无法安全保留，或不确定，返回 {"decision":"decline"}。',
     '只返回 JSON。确认原音相关字段和新内容均安全时，返回 {"decision":"propose","originalAudioSafe":true,"summary":"一句话概括调整","cast":"人物面貌、衣着与起始站位","environment":"空间、光线","action":"连贯的新表演与动作结果","camera":"景别、机位与运镜"}。',
-    '各字段用简洁中文，能单独指导拍摄，仅写本镜。不要写台词、声音、字幕、时长或额外指令。系统会单独处理原声。',
+    'Use the language of the current shot for the summary, and concise English for cast, environment, action and camera. Describe only this shot. Do not write dialogue, sound, subtitles, duration or extra instructions.',
   ].join('\n');
   const { data } = await generate([{ role: 'system', content: system }, { role: 'user', content: context }], models, 2400);
   const parsed = proposal.safeParse(data);
@@ -98,7 +98,7 @@ export async function proposeShot(
     ? '本镜单独配音，画面不生成任何声音。'
     : !line ? '只保留环境声，人物不说话，无旁白。'
     : [`说话人：${speaker}。声线：${voice}。`,
-      /旁白|画外音/.test(speaker) ? '画外普通话旁白，画中人物不开口。' : '只有说话人开口，普通话，口型同步。',
+      /旁白|画外音/.test(speaker) ? '画外旁白，画中人物不开口。' : '只有说话人开口，口型同步。',
       `逐字说一次：“${line}”。不加其他对白。`].join('');
   const prompt = [`虚构成年角色，真人实拍，${seconds} 秒连续镜头。自然速度，不显示文字或字幕。`,
     ...(settings.directVideo ? [] : ['以已确认的首帧为准，保留面貌服装和人物站位，接着表演。']),

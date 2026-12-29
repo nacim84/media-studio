@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { storyLanguageInstruction } from '../../shared/content-language.ts';
 import { MAX_EPISODE_SEC, runtimeSec } from '../../shared/adapt-timing.ts';
 import { dialogueText, lineProblem, speechUnits, type SceneLine } from '../../shared/scene-dialogue.ts';
 import { loadCreativeSopBundle } from './creative-sop.ts';
@@ -13,9 +14,10 @@ export function scenePrompt(times: number[], ratio: string) {
     '围绕能改变角色决定的具体事件重写，允许合并功能重复的人物和桥段。不要复刻原作人物。用行动或口语交代信息差，保留有意的悬念。',
     '由你决定实际拍摄分组。shots 每项填 takeId，一般一项就写完整一段，含多次切镜和来回对白。若为清晰调度分成多项，连续同号合拍成一段，不同号各自独立拍。换场、跳时必须换号，旧号不可再用。真实跳时才设 timeJump:true。',
     '逐项决定开头 handoff。continue 同机位接着同一动作往下演。reverse 同一现场换机位或反打，保留人物、持物和视线关系，按新角度重新构图。reset 用于开篇、换场、跳时或独立起段，单独起号。换号也可接着演。',
-    '每项从本项0秒计时。motionPrompt 按秒标明连续动作、视线、镜头跟随、转折与收尾，不写台词原文。lines 标明每句相对起止与说话人，按每秒约4个汉字安排，不重叠，留出反应。不生成配乐或字幕。无对白填 []。',
-    '人物和场景 visualPrompt 只写可复用的具体外貌衣着、空间位置和光线，简短中文。不要影棚、人像照、空景指令。段落 visualPrompt 写开场站位。用名字指代演员。总提示简练，避免静止。',
-    '每个 takeId 的 durationSec 合计仅可选 ' + times.join('/') + ' 秒，画幅 ' + ratio + '。只输出以下 JSON 结构，所有字段用中文（编号用短英文），不得用代码块。',
+    '每项从本项0秒计时。motionPrompt 按秒标明连续动作、视线、镜头跟随、转折与收尾，不写台词原文。lines 标明每句相对起止与说话人，按实际语言的自然语速安排，不重叠，留出反应。不生成配乐或字幕。无对白填 []。',
+    '人物和场景 visualPrompt 只写可复用的具体外貌衣着、空间位置和光线。不要影棚、人像照、空景指令。段落 visualPrompt 写开场站位。用名字指代演员。总提示简练，避免静止。',
+    storyLanguageInstruction + ' Keep visualPrompt and motionPrompt in English.',
+    '每个 takeId 的 durationSec 合计仅可选 ' + times.join('/') + ' 秒，画幅 ' + ratio + '。只输出以下 JSON 结构（编号用短英文），不得用代码块。',
     '{"adaptedTitle":"剧名","logline":"从起因到结果的一句话故事","characters":[{"id":"c1","name":"人名","role":"角色","description":"动机","visualPrompt":"固定外形","voiceStyle":"音色"}],"scenes":[{"id":"s1","name":"地点","description":"空间关系","visualPrompt":"环境"}],"shots":[{"takeId":"t1","handoff":"reset","title":"这段发生的事","timeJump":false,"sceneId":"s1","characterIds":["c1"],"durationSec":整数,"camera":"机位与调度","visualPrompt":"开场","motionPrompt":"带时间的表演","lines":[{"startSec":起始秒,"endSec":结束秒,"speakerName":"人名","text":"只含本句台词"}]}]}',
   ].join('\n');
 }
@@ -112,10 +114,10 @@ function groupSceneTakes(shots: Take[], times: number[]): Take[] {
         const start = offset;
         lines.push(...p.lines.map(l => ({ ...l, startSec: l.startSec + start, endSec: l.endSec + start })));
         offset += p.durationSec;
-        const opening = p.handoff === 'reverse' ? '换机位，状态接前一刻' :
-          p.handoff === 'continue' ? '同机位接动作' : '接续上节';
-        return '全段第' + start + '–' + offset + '秒（以下动作从本小节0秒算起）：' +
-          (k ? p.camera + '。' + opening + '：' + p.visualPrompt + '。' : '') + p.motionPrompt;
+        const opening = p.handoff === 'reverse' ? 'New angle, same ongoing action' :
+          p.handoff === 'continue' ? 'Same angle, continue the action' : 'Continue the previous beat';
+        return `${start}–${offset}s (action timestamps below are relative to the start of this section): ` +
+          (k ? `${p.camera}. ${opening}: ${p.visualPrompt}. ` : '') + p.motionPrompt;
       }).join('\n');
       if (legacy && motionPrompt.length > 3000) out.push(...pieces);
       else out.push({ ...first, title: pieces.map(p => p.title).join(' · ').slice(0, 240),

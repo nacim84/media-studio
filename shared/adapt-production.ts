@@ -201,7 +201,7 @@ function dialoguePrompt(shot: AdaptedShotSpec, speaker: string, voice?: string) 
   if (!line) return shot.motionPrompt + '\n只保留环境声，不要对白、旁白、字幕或文字。';
   const offscreen = /旁白|画外音/.test(speaker);
   return [shot.motionPrompt,
-    `由${speaker}用普通话${offscreen ? '作画外旁白，画中人物不要开口' : '说出以下台词，只有说话者开口，口型与语音同步'}。`,
+    `由${speaker}用原台词的语言${offscreen ? '作画外旁白，画中人物不要开口' : '说出以下台词，只有说话者开口，口型与语音同步'}。`,
     `声音和语气：${voice?.trim() || '自然清晰'}，情绪随动作和场景变化。`,
     `逐字说一次：“${line}”。不要添加其他对白、字幕或文字。`,
   ].join('\n');

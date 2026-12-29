@@ -56,7 +56,7 @@ export function editedLines(dialogue: string, original: SceneLine[], seconds: nu
 export function sceneSound(lines: SceneLine[]) {
   return [
     '整段统一现场收音，保留脚步、呼吸、环境底声，不要配乐、叠加字幕或水印。剧本指定的道具文字和数字须按原文及出现顺序呈现。',
-    lines.length ? '下面是普通话对白时间表。逐句照读一次，保留原有称呼，不念角色标签。按时间表绑定说话人与声线，画内只有说话人动嘴，内心独白和画外音不动嘴，其余人以动作回应。' : '无对白、无旁白。',
+    lines.length ? '下面是对白时间表。用原台词的语言逐句照读一次，保留原有称呼，不念角色标签。按时间表绑定说话人与声线，画内只有说话人动嘴，内心独白和画外音不动嘴，其余人以动作回应。' : '无对白、无旁白。',
     ...lines.map(l => l.startSec + '–' + l.endSec + '秒 ' + l.speakerName + '：“' + l.text + '”'),
   ].join('\n');
 }

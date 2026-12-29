@@ -50,7 +50,7 @@ test('explicit take groups decide whether to share a render, separately from cam
   assert.equal(merged[0].handoff, 'reset');
   assert.deepEqual(merged[0].characterIds, ['c0', 'c1']);
   assert.equal(merged[0].lines[1].startSec, 6);
-  assert.match(merged[0].motionPrompt, /换机位.*学徒/);
+  assert.match(merged[0].motionPrompt, /5–10s .*relative to the start of this section.*New angle, same ongoing action.*学徒/);
   const split = read([first, { ...first, takeId: 'b', handoff: 'continue' },
     { ...reverse, takeId: 'c' }]).value!.shots;
   assert.deepEqual(split.map(t => [t.handoff, t.durationSec]), [['reset', 5], ['continue', 5], ['reverse', 5]]);

@@ -15,6 +15,8 @@ import {
 } from '../server/remake/creative-sop.ts';
 import type { RemakeService } from '../server/remake/service.ts';
 import type { AdaptAnalysis } from '../shared/remake-types.ts';
+import { scenePrompt } from '../server/remake/scene-plan.ts';
+import { groupCaptions } from '../server/remake/caption-evidence.ts';
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-sop-'));
@@ -59,6 +61,21 @@ test('shared creative SOP skill and reference manuals load without rigid 4-6s or
   assert.doesNotMatch(screenwritingPrompt, /证人名单|密室合同|摸猫|撸猫|流浪猫/);
   assert.doesNotMatch(screenwritingPrompt, /4-6\s*秒|4–6\s*秒|18\s*字|≤\s*18/);
   assert.doesNotMatch(bundle.skillMarkdown, /≤\s*18–20/);
+});
+
+test('Remake follows the source language in analyses, suggestions and both storyboard paths', () => {
+  const storyboards = [
+    buildScreenwritingSystemPrompt({ liveAction: false, aspectRatio: '9:16', targetCharCount: 1, shotCount: 'auto' }),
+    scenePrompt([5, 10], '9:16'),
+  ];
+  const breakdown = buildBreakdownSystemPrompt();
+  for (const prompt of [breakdown, buildSuggestionsSystemPrompt(), ...storyboards]) {
+    assert.match(prompt, /language of the source story.*explicitly requests a different output language/);
+    assert.doesNotMatch(prompt, /使用中文|所有字段用中文|中文精炼台词/);
+  }
+  for (const prompt of storyboards) assert.match(prompt, /Keep visualPrompt.*English/);
+  assert.match(breakdown, /spoken dialogue over translated subtitles/);
+  assert.deepEqual(groupCaptions([['Bonjour Lina', '你好，莉娜']], [1]), [[[0.5, 'Bonjour Lina']]]);
 });
 
 test('prompt builders read live changes from the shared skill directory (single source of truth)', async (t) => {

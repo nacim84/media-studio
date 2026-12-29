@@ -51,7 +51,7 @@ function reviewInstructions(staged: boolean) {
     '沿成片顺序推演一次，回看结局所需的因果。检查表演能否在镜头内完成、人物有无机会得知信息、冲突是否促成行动、关键道具如何转手，以及摄影机在转折处能否看清。相隔多镜也要对得上。',
     '本轮只输出 JSON 修订清单，不输出剧本。对照目标、整场动作和相邻切点，只改有原文证据的硬伤。无硬伤返回 {"edits":[]}。不润色、不换题材、不追补舍弃的支线。',
     '每项格式 {"index":镜号,"evidence":"本镜可定位的原文短引，逐字连续复制","issue":"具体矛盾、受影响镜号和修正依据","patch":{"motionPrompt":"完整替换文字"}}。',
-    '同镜合并一项。保持原字段语言，只填变更字段。不改人物、场景、镜数、时长、说话人和结局。不能局部修好时跳过。evidence 至少两个字，issue 一句说清，勿输出思考过程。',
+    '同镜合并一项。保持原字段语言，只填变更字段。不改人物、场景、镜数、时长、说话人和结局。不能局部修好时跳过。evidence 至少两个字，issue 按分镜标题的语言一句说清，勿输出思考过程。',
     staged ? '每镜已是一组连续表演。只可改 camera、visualPrompt、motionPrompt。按 lines 中已排好的时间与说话人核对动作和反应，保留时间标记，不改对白，不复述台词。按 handoff 承接，反打允许重构画面，独立段无需接姿势。' :
       continuityDirection + '\n可改 camera、visualPrompt、motionPrompt、cutToNext、dialogue。cutToNext 填完整对象，取消错误接切用 null。shootSec 为预计拍摄秒数，speechSec 为台词估时。仅对 overrunShots 中未排时对白逐一修短，保留原意和停顿。',
     '核对待审 adaptedTitle 与实际分镜。仅当片名作出明确事实断言且与分镜相反时，在 edits 同级加 "titleCorrection":{"claim":"逐字引用片名中错误的表述","index":镜号,"evidence":"该镜动作、画面或对白的连续原文","issue":"两者哪里矛盾","replacement":"最小更正后的完整片名"}。仅需改名时保留 "edits":[]。',

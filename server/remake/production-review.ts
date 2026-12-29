@@ -95,7 +95,7 @@ export async function noteEnding(canvas: CanvasDocument, nodeId: string, ref: As
   const { ffmpeg } = await resolveMediaBinaries();
   const result = ffmpeg && await observeTake({
     purpose: 'continuity', ffmpeg, file, signal, duration: ref.durationSec ?? shot.durationSec,
-    brief: JSON.stringify({ scene: shot.scene, cast: shot.characters, action: shot.motionPrompt?.slice(-500) }),
+    brief: JSON.stringify({ title: shot.title, scene: shot.scene, cast: shot.characters, action: shot.motionPrompt?.slice(-500) }),
   }, review);
   return result && result.ending
     ? { assetId: ref.id, status: 'observed' as const, ending: result.ending }

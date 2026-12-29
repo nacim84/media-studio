@@ -68,9 +68,7 @@ function detectZh(prompt: string, locale?: string): boolean {
 
 export function buildOptimizeSystemPrompt(input: OptimizePromptInput): string {
   const isZh = detectZh(input.prompt, input.locale);
-  const langRule = isZh
-    ? '输出语言必须为简洁、富有画面感的中文。'
-    : 'Output must be vivid, concise English.';
+  const langRule = 'Write vividly and concisely in the language of the original prompt, unless the user explicitly requests a different output language. Do not translate quoted dialogue.';
   const mentionRule = isZh
     ? '如果原文包含 @引用（如 @图1、@角色A），必须原样保留这些 @引用，不要改写或删除。'
     : 'Preserve any @mention tokens (e.g. @Image1, @ActorA) verbatim without renaming or removing them.';
@@ -235,15 +233,7 @@ export function buildFallbackOptimizedPrompt(input: OptimizePromptInput): string
       : `${raw}, clear foreground-midground-background spatial staging, intentional actor blocking, cinematic key and rim lighting, ready for wide and close-up camera coverage`;
   }
 
-  if (input.nodeType === 'script' || input.nodeType === 'director') {
-    return isZh
-      ? `${raw}。画面具有鲜明的视觉氛围与戏剧张力，包含清晰的环境交代、主角动作细节与情绪节奏推进，适合拆解为多镜头分镜。`
-      : `${raw}. Strong visual atmosphere and dramatic tension with clear setting establishment, expressive character action beats, and rhythmic pacing ready for multi-shot breakdown.`;
-  }
-
-  return isZh
-    ? `${raw}，画面与情绪表达清晰具体，富有电影质感与叙事细节`
-    : `${raw}, vivid and specific visual imagery with cinematic mood and clear narrative detail`;
+  return raw;
 }
 
 export async function optimizeNodePrompt(

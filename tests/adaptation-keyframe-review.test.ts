@@ -80,13 +80,16 @@ test('group actual same-scene thumbnails, hold only high-confidence mismatches, 
   assert.equal(calls[0].images.length, 2);
   assert.match(calls[0].images[0], /^data:image\/jpeg;base64,\/9j/);
   assert.notEqual(calls[0].images[0], calls[0].images[1]);
-  assert.deepEqual(JSON.parse(calls[0].prompt).cuts, [{ left: 1, right: 2, targets: [1, 2] }]);
+  const { cuts, frames } = JSON.parse(calls[0].prompt);
+  assert.deepEqual(cuts, [{ left: 1, right: 2, targets: [1, 2] }]);
+  assert.equal(typeof frames[0].title, 'string');
+  assert.match(calls[0].system, /language of the shot titles/);
   assert.ok(!calls[0].prompt.includes('assets/'));
   assert.equal(first.job.status, 'error');
   const paused = first.canvas.nodes.find(n => n.id === videos[1])!;
   assert.equal(paused.data.status, 'error');
   assert.equal(paused.data.adaptFrameReview?.status, 'hold');
-  assert.match(paused.data.errorMessage!, /角色戴着红帽/);
+  assert.match(paused.data.errorMessage!, /第 1 镜.*角色戴着红帽.*第 2 镜/);
   assert.equal(produced.length, 2);
   assert.ok(!produced.some(p => p.includes('blue-')));
   const again = await executor.runWorkflow(projectId, graph.id, { nodeIds: [videos[1]], expectedRevision: first.canvas.revision });

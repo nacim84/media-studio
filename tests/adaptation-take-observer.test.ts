@@ -11,7 +11,6 @@ import { observeTake, type TakeReviewer } from '../server/remake/take-observer.t
 
 const run = promisify(execFile);
 const unavailable = { status: 'unavailable', issues: [] };
-const ending = '穿蓝衣的女子在左侧抬头看向门口，右手仍握着纸袋。';
 const issue = { atSec: 0.5, kind: 'sound', reason: '人声突然截断，关键答复听不清。', suggestion: '延长这段对白至句尾。' };
 
 async function fixture(t: TestContext, duration = 1) {
@@ -30,7 +29,8 @@ async function fixture(t: TestContext, duration = 1) {
   return { input, controller, dir, ffprobe };
 }
 
-test('continuity reviews an actual one-frame MP4 with audio and isolates the untrusted brief', async t => {
+test('continuity keeps French observations from an actual one-frame MP4 and isolates the brief', async t => {
+  const ending = 'Lina reste immobile, le téléphone à la main.';
   const f = await fixture(t, 1 / 30);
   if (!f) return;
   let sent: Parameters<TakeReviewer>[0] | undefined;
@@ -41,6 +41,7 @@ test('continuity reviews an actual one-frame MP4 with audio and isolates the unt
   assert.deepEqual(result, { status: 'passed', ending, issues: [] });
   assert.ok(sent);
   assert.equal(sent.system.includes(f.input.brief), false);
+  assert.match(sent.system, /language of the shot title or original dialogue/);
   assert.deepEqual(JSON.parse(sent.prompt), { durationSec: f.input.duration, brief: f.input.brief });
   assert.match(sent.video, /^data:video\/mp4;base64,/);
   const proxy = path.join(f.dir, 'review.mp4');

@@ -1,4 +1,5 @@
 import { BRAND } from '../../shared/brand.ts';
+import { storyLanguageInstruction } from '../../shared/content-language.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { skillResourcesRoot } from '../paths.ts';
@@ -58,7 +59,8 @@ export function buildBreakdownSystemPrompt(opts?: { skillDir?: string }): string
     sopBody,
     '',
     '你的任务是把用户提供的参考短片（按时间排列的画面、可用的字幕与音画场记）或短篇故事，拆解成清晰的人物动机与戏剧因果链、人物关系、剧情冲突骨架和爆款节奏，并给出 3 套可直接落地的差异化改编建议（不要照抄原故事，而是保留核心戏剧结构做换壳/升级改编）。',
-    '请严格只输出合法 JSON，不要输出任何额外解释或 markdown 标记，使用中文（专有名词可保留英文）。',
+    storyLanguageInstruction + ' Prefer the language of spoken dialogue over translated subtitles.',
+    '请严格只输出合法 JSON，不要输出任何额外解释或 markdown 标记。',
     '仅在视频拆解时用 portraitFrameIndex 标明清晰可见的人像所在的剧情节拍编号（从 1 开始），不能确定时填 null。完整收尾用 resolution，留悬念才用 cliffhanger。',
     'JSON 结构必须严格包含：',
     '{',
@@ -107,6 +109,7 @@ export function buildSuggestionsSystemPrompt(opts?: { skillDir?: string }): stri
     '',
     '用户对上一批改编建议不够满意，请你基于同一份原片拆解骨架与核心戏剧因果链，重新构思 3 套风格截然不同、更有新鲜感与网感的全新改编方向。',
     '根据用户偏好选择保留的情节关系与表达方式。可以改写事件，但要让后果有铺垫。',
+    storyLanguageInstruction,
     '请严格只输出合法 JSON，不要 markdown 代码块，不要多余解释：',
     '{',
     '  "suggestions": [',
@@ -157,6 +160,7 @@ export function buildScreenwritingSystemPrompt(opts: BuildScreenwritingPromptOpt
       ? '用户自定方向，忽略未选择的建议。仅要求改变风格、题材时保留原片关键因果，明确要求改剧情或结局时按 customDirection 改写。'
       : '以用户所选改编方案为基础，按 customDirection 调整。保留与新方向相容的情节联系，明确改变的部分按用户要求重新铺垫。',
     continuityDirection,
+    storyLanguageInstruction + ' Keep visualPrompt, motionPrompt and cutToNext production cues in English.',
     '当前分镜格式每镜只有一个 speakerName。dialogue 只写该角色说出口的原话，不带角色名和表演说明。需要轮流发言时切到下一镜，或用动作承接。无对白时两个字段均留空。',
     '请严格只输出合法 JSON，不要 markdown 代码块，不要多余解释。',
     'JSON 结构：',
@@ -164,13 +168,13 @@ export function buildScreenwritingSystemPrompt(opts: BuildScreenwritingPromptOpt
     '  "adaptedTitle": "新短剧片名（6-16字，有网感）",',
     '  "logline": "一句话说明主角经历了什么变化",',
     '  "characters": [',
-    '    { "id": "c1", "name": "角色名", "role": "人物在故事中的作用", "sourceCharacterName": "对应原片角色名（或“新增角色”）", "description": "中文人设、性格、目标动机与核心冲突关系", "visualPrompt": "Detailed English character studio portrait prompt for consistent reference sheet (age, face, hairstyle, outfit, lighting, clean background, no text)", "voiceStyle": "声线描述" }',
+    '    { "id": "c1", "name": "角色名", "role": "人物在故事中的作用", "sourceCharacterName": "对应原片角色名（或“新增角色”）", "description": "Character traits, motivation and main conflict", "visualPrompt": "Detailed English character studio portrait prompt for consistent reference sheet (age, face, hairstyle, outfit, lighting, clean background, no text)", "voiceStyle": "声线描述" }',
     '  ],',
     '  "scenes": [',
-    '    { "id": "s1", "name": "场景名", "description": "中文场景说明", "visualPrompt": "Detailed English empty environment establishing prompt (architecture, lighting, atmosphere, color palette, no people, no text)" }',
+    '    { "id": "s1", "name": "场景名", "description": "Scene description", "visualPrompt": "Detailed English empty environment establishing prompt (architecture, lighting, atmosphere, color palette, no people, no text)" }',
     '  ],',
     '  "shots": [',
-    `    { "index": 1, "title": "镜头标题", "sceneId": "s1", "characterIds": ["c1"], "durationSec": 5, "stage": "${stages}", "tensionScore": 78, "camera": "特写慢推/越肩中景", "visualPrompt": "Detailed English keyframe image prompt freezing the opening instant right before the action, combining exact characters and scene, matching aspect ratio ${opts.aspectRatio}, cinematic composition, no subtitles or watermarks", "motionPrompt": "One continuous take in English: physical action in progress, timing, camera response, visible consequence and end state", "cutToNext": { "kind": "action", "leadOut": "Visible cue and action leading into the cut", "nextFrame": "Opening pose of the next shot", "match": "Shared physical details only" }, "dialogue": "中文精炼台词（留出表演与反应空间，无台词留空字符串）", "speakerName": "说话人角色名" }`,
+    `    { "index": 1, "title": "镜头标题", "sceneId": "s1", "characterIds": ["c1"], "durationSec": 5, "stage": "${stages}", "tensionScore": 78, "camera": "特写慢推/越肩中景", "visualPrompt": "Detailed English keyframe image prompt freezing the opening instant right before the action, combining exact characters and scene, matching aspect ratio ${opts.aspectRatio}, cinematic composition, no subtitles or watermarks", "motionPrompt": "One continuous take in English: physical action in progress, timing, camera response, visible consequence and end state", "cutToNext": { "kind": "action", "leadOut": "Visible cue and action leading into the cut", "nextFrame": "Opening pose of the next shot", "match": "Shared physical details only" }, "dialogue": "Concise spoken dialogue in the story language, or an empty string", "speakerName": "说话人角色名" }`,
     '  ]',
     '}',
     `原片识别的核心人物约 ${opts.targetCharCount} 个。按新故事需要安排 1-5 个角色，允许独角戏，背景群演写进场景。scenes 按剧情需要安排 1-3 个，允许单一场景。tensionScore 为 25-98 的整数。完整收尾用 resolution，留悬念才用 cliffhanger。`,

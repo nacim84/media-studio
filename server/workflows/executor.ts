@@ -16,6 +16,7 @@ import { markAssetAccessFailure } from '../media/asset-access.ts';
 import { localizeTemplateInputs } from './template-inputs.ts';
 import { isOpenDesignVideoTake } from '../../shared/video-take.ts';
 import { BRAND } from '../../shared/brand.ts';
+import { storyLanguageInstruction } from '../../shared/content-language.ts';
 import { resolveInputAsset, unresolvedInputReason, type ProjectAccess } from '../projects/source-access.ts';
 import { captureRunInputs, fingerprint as reviewFingerprint, prepareTakeHistory } from './run-review.ts';
 import type { RunChoice } from '../../shared/run-review.ts';
@@ -2315,8 +2316,7 @@ export class WorkflowExecutor {
             conversationKey: options.conversationKey,
             providerId: effectiveNode.data.providerId,
             prompt: combinedPrompt,
-            systemPrompt:
-              `你是 ${BRAND.displayName} 资深影视创意文案，请输出精炼、画面感强的提示词或故事梗概。`,
+            systemPrompt: `You are a senior creative writer for ${BRAND.displayName}. Write concise, vivid prompts or story summaries. ${storyLanguageInstruction}`,
             signal: controller.signal,
           });
           updatePatch.outputText = res.text;
@@ -2338,9 +2338,9 @@ export class WorkflowExecutor {
             model,
             conversationKey: options.conversationKey,
             providerId: effectiveNode.data.providerId,
-            prompt: `请把以下故事或创意拆解为 3-5 个适合竖屏短剧/漫剧制作的分镜 JSON：\n\n${combinedPrompt}\n\n严格返回 JSON 格式：{"title":"剧名","shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":5}]}`,
+            prompt: `Break this story or idea into 3–5 shots for a vertical short drama or comic. Use this JSON shape: {"title":"...","shots":[{"index":1,"title":"...","scene":"...","camera":"...","visualPrompt":"...","motionPrompt":"...","dialogue":"...","durationSec":5}]}\n\nStory:\n${combinedPrompt}`,
             systemPrompt:
-              '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。',
+              `You are a professional storyboard writer. ${storyLanguageInstruction} Keep visualPrompt and motionPrompt in English for keyframe image and image-to-video generation. Return only valid JSON.`,
             responseFormatJson: true,
             signal: controller.signal,
           });
@@ -2357,7 +2357,7 @@ export class WorkflowExecutor {
           updatePatch.outputText = parsed.shots
             .map(
               (s) =>
-                `Shot ${s.index} [${s.title}] (${s.durationSec}s): ${s.scene}${s.dialogue ? ` | 台词: "${s.dialogue}"` : ''}`,
+                `Shot ${s.index} [${s.title}] (${s.durationSec}s): ${s.scene}${s.dialogue ? ` | "${s.dialogue}"` : ''}`,
             )
             .join('\n');
         }
@@ -2383,7 +2383,7 @@ export class WorkflowExecutor {
         const upstreamRefImageNodeIds = upstreamRefNodes.map((n) => n.id);
         const refNote =
           upstreamRefNodes.length > 0
-            ? `\n\n已接入 ${upstreamRefNodes.length} 张视觉参考图（${upstreamRefNodes.map((n) => n.data.label).join('、')}），请在 visualPrompt 中保持画面风格、角色或主体设定与参考图一致。`
+            ? `\n\nThere are ${upstreamRefNodes.length} visual references (${upstreamRefNodes.map(n => n.data.label).join(', ')}). Keep the style and subject designs consistent in visualPrompt.`
             : '';
 
         const model = effectiveNode.data.model?.trim() || undefined;
@@ -2393,9 +2393,9 @@ export class WorkflowExecutor {
           model,
           conversationKey: options.conversationKey,
           providerId: effectiveNode.data.providerId,
-          prompt: `请作为 AI 导演把以下剧情拆解为 3 个紧凑、戏剧冲突强烈的分镜，并给出角色一致的英文视觉提示词与中文配音台词：\n\n${combinedPrompt}${refNote}\n\n严格返回 JSON：{"title":"短剧分镜","shots":[{"index":1,"title":"镜头标题","scene":"场景描述","camera":"镜头运动","visualPrompt":"consistent cinematic English prompt","motionPrompt":"dynamic I2V motion prompt","dialogue":"角色台词","durationSec":5}]}`,
+          prompt: `Break this story into 3 tight shots with strong dramatic conflict and consistent characters. Use this JSON shape: {"title":"...","shots":[{"index":1,"title":"...","scene":"...","camera":"...","visualPrompt":"...","motionPrompt":"...","dialogue":"...","durationSec":5}]}\n\nStory:\n${combinedPrompt}${refNote}`,
           systemPrompt:
-            `你是 ${BRAND.displayName} AI 导演台。只返回严格合法的 JSON 对象，包含 title 和 shots 数组。`,
+            `You are the ${BRAND.displayName} AI director. ${storyLanguageInstruction} Keep visualPrompt and motionPrompt in English. Return only valid JSON.`,
           responseFormatJson: true,
           signal: controller.signal,
         });

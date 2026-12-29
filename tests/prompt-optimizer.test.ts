@@ -61,6 +61,12 @@ describe('prompt-optimizer', () => {
     assert.match(stageSys, /3D 虚拟片场/);
   });
 
+  it('keeps the language of a French brief even with a Chinese interface', async () => {
+    const input = { prompt: 'Lina entend son propre message.', nodeType: 'script', locale: 'zh-CN' } as const;
+    assert.match(buildOptimizeSystemPrompt(input), /language of the original prompt.*explicitly requests a different output language/);
+    assert.deepEqual(await optimizeNodePrompt(null, input), { optimizedPrompt: input.prompt, source: 'local' });
+  });
+
   it('uses LLM when available, strips wrapping quotes, and preserves @mentions', async () => {
     const res = await optimizeNodePrompt(
       {

@@ -25,7 +25,7 @@ async function fixture(t: TestContext, mode: string) {
     ...(mode === 'host' ? { canAccessProject: () => true } : {}),
   });
   t.after(async () => { await server.close(); await rm(root, { recursive: true, force: true }); });
-  t.mock.method(server.providers, 'generateText', async () => ({
+  const generateText = t.mock.method(server.providers, 'generateText', async (_request: Parameters<typeof server.providers.generateText>[0]) => ({
     modelId: 'mock', content: JSON.stringify({ shots: [{ scene: 'Rain', dialogue: 'Go' }], entities: [{ name: 'Kai', kind: 'character' }] }),
   }));
   const post = async (path: string, body: object) => {
@@ -36,8 +36,44 @@ async function fixture(t: TestContext, mode: string) {
     assert.ok(res.ok, JSON.stringify(data));
     return data;
   };
-  return { server, post };
+  return { server, post, generateText };
 }
+
+test('canvas writing and entity extraction follow the story language, not the UI locale', async t => {
+  const { server, post, generateText } = await fixture(t, 'en-US');
+  const { project, canvas } = await server.store.createProject({ name: 'Storyboard' });
+  const prompt = 'Lina reçoit un message vocal de demain.';
+  const shot = { title: 'Le message', scene: 'Lina écoute son téléphone.', dialogue: 'Allô ?' };
+  const entity = { kind: 'character', name: 'Lina', description: 'Une femme au carré brun.' };
+  generateText.mock.mockImplementation(async () => ({ modelId: 'mock', content: JSON.stringify({ shots: [shot], entities: [entity] }) }));
+  const locale = 'en-US';
+  const base = `${project.id}/canvases/${canvas.id}`;
+  for (const type of ['text', 'script', 'director'] as const) {
+    await server.store.addNode(project.id, canvas.id, { id: type, type, data: { prompt, mode: 'llm', autoCreateWorkflow: false } });
+    await post(`${base}/nodes/${type}/run`, { locale });
+  }
+  const extract = () => post(`${project.id}/extract-entities`, { locale, canvasId: canvas.id, text: prompt });
+  generateText.mock.mockImplementationOnce(async () => ({ modelId: 'mock', content: '{"entities":[]}' }));
+  assert.deepEqual((await extract()).entities, []);
+  assert.equal((await extract()).entities[0].description, entity.description);
+
+  assert.equal(generateText.mock.callCount(), 5);
+  for (const [i, call] of generateText.mock.calls.entries()) {
+    const { messages } = call.arguments[0];
+    const system = messages.find(message => message.role === 'system')?.content;
+    assert.ok(typeof system === 'string');
+    assert.match(system, /language of the source story.*explicitly requests a different output language/);
+    if (i === 1 || i === 2) assert.match(system, /visualPrompt and motionPrompt in English/);
+    if (i >= 3) assert.match(system, /Keep visualPrompt in English/);
+    assert.ok(messages.some(message => typeof message.content === 'string' && message.content.includes(prompt)));
+  }
+  const { nodes } = await server.store.getCanvas(project.id, canvas.id);
+  const script = nodes.find(node => node.id === 'script')!;
+  assert.equal(script.data.scriptShots?.[0].dialogue, shot.dialogue);
+  assert.ok(script.data.outputText?.includes(`"${shot.dialogue}"`));
+  assert.doesNotMatch(script.data.outputText ?? '', /\p{Script=Han}/u);
+  assert.equal(nodes.find(node => node.id === 'director')?.data.scriptShots?.[0].dialogue, shot.dialogue);
+});
 
 for (const mode of ['system', 'unset', 'host']) {
   test('resolved UI locale overrides ' + mode + ' settings', async t => {

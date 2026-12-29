@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adaptationModels, configureProduction, liveGenre, readProduction } from '../shared/adapt-production.ts';
+import { sceneSound } from '../shared/scene-dialogue.ts';
 import type { AdaptProductionSettings, CanvasEdge, CanvasNode, ModelDescriptor } from '../shared/types.ts';
 
 const settings: AdaptProductionSettings = {
@@ -35,7 +36,7 @@ test('native speech, silent action and TTS are mutually exclusive across model c
   apply();
   const [, line, silent, editor] = graph.nodes;
   assert.equal(line.data.generateAudio, true);
-  assert.match(line.data.prompt!, /小安.*普通话/s);
+  assert.match(line.data.prompt!, /小安.*原台词的语言/s);
   assert.match(line.data.prompt!, /年轻女声/);
   assert.equal(line.data.prompt!.split('等一下！').length, 2);
   assert.match(silent.data.prompt!, /只保留环境声/);
@@ -54,6 +55,17 @@ test('native speech, silent action and TTS are mutually exclusive across model c
   assert.equal(graph.edges.length, 0);
   assert.equal(graph.nodes[0].data.scriptShots![0].audioNodeId, undefined);
   assert.equal(graph.nodes.length, 4);
+});
+
+test('native video keeps the original French speech in single and timed dialogue prompts', () => {
+  const graph = fixture();
+  const text = 'Attends, Lina !';
+  configureProduction(graph, { ...story, shots: [{ ...story.shots[0], dialogue: text }] }, settings);
+  for (const prompt of [graph.nodes[1].data.prompt!, sceneSound([{ speakerName: 'Lina', text, startSec: 0, endSec: 2 }])]) {
+    assert.match(prompt, /原台词的语言/);
+    assert.ok(prompt.includes(text));
+    assert.doesNotMatch(prompt, /普通话/);
+  }
 });
 
 test('retakes use the saved selection, without rewriting the model of an existing take', () => {
