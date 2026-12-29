@@ -1014,7 +1014,7 @@ test('OPEND-7222: Magi-2 dock follows duration changes and clears the last quote
     page.on('request', request => new URL(request.url()).pathname === '/api/agents'
       ? request.respond({ contentType: 'application/json', body: '{"agents":[]}' })
       : request.continue());
-    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`);
     await page.waitForSelector('.react-flow__node[data-id="video"]');
     await page.$eval('.react-flow__node[data-id="video"]', element => (element as HTMLElement).click());
     return page;

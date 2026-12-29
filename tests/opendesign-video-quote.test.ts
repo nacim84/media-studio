@@ -22,7 +22,7 @@ test('token video dock displays exact AMR quotes, clears unavailable quotes and 
   });
   const browser = await runtime.launchBrowser({ executablePath, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage();
-  await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id);
+  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`);
   await page.waitForSelector('.react-flow__node[data-id="clip"]');
   await page.$eval('.react-flow__node[data-id="clip"]', el => (el as HTMLElement).click());
   await page.waitForFunction(() => document.querySelector('.otv-dock-cost')?.textContent === '~$0.320');
@@ -52,7 +52,7 @@ test('legacy account retakes show both unknown and settled zero costs in the doc
   });
   const browser = await runtime.launchBrowser({ executablePath, headless: true, args: ['--no-sandbox'] });
   const page = await browser.newPage();
-  await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id);
+  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`);
   await page.waitForSelector('.react-flow__node[data-id="clip"]');
   await page.$eval('.react-flow__node[data-id="clip"]', el => (el as HTMLElement).click());
   await page.locator('[data-testid="dock-params-btn"]').click();

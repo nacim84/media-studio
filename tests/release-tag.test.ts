@@ -105,11 +105,12 @@ esac
     assert.equal(gate.env.GH_TOKEN, '${{ github.token }}');
     assert.ok(job.steps.indexOf(gate) > job.steps.indexOf(checkout));
     const check = (env: NodeJS.ProcessEnv) => spawnSync('bash', ['-eo', 'pipefail', '-c', gate.run], {
-      cwd, env: { PATH: dir + ':' + dirname(process.execPath) + ':/usr/bin:/bin', ANCESTOR: 'true', GITHUB_REF_PROTECTED: 'false', GITHUB_SHA: sha, GITHUB_REPOSITORY: 'owner/repo',
+      cwd, env: { HOME: cwd, BASH_ENV: '/dev/null', PATH: dir + ':' + dirname(process.execPath) + ':/usr/bin:/bin', ANCESTOR: 'true', GITHUB_REF_PROTECTED: 'false', GITHUB_SHA: sha, GITHUB_REPOSITORY: 'owner/repo',
         GITHUB_REF: 'refs/tags/v0.1.4', GITHUB_REF_NAME: 'v0.1.4', GITHUB_OUTPUT: join(dir, 'output'),
         SIGNING_READY: 'true', REQUESTED_TAG: 'v0.1.4', CANDIDATE_CHANNEL: 'stable', ...env },
     });
-    assert.equal(check({}).status, 0);
+    const allowed = check({});
+    assert.equal(allowed.status, 0, allowed.stderr.toString());
     for (const change of [{ ANCESTOR: 'false' }, { GITHUB_REF_PROTECTED: 'true', RULES: 'unavailable' }, { GITHUB_SHA: 'b'.repeat(40) },
       { GITHUB_REF: 'refs/heads/v0.1.4' }, { REQUESTED_TAG: 'v0.1.5' }, { COLLISION: 'origin/v0.1.4' }, { CANDIDATE_CHANNEL: 'test' }]) {
       assert.notEqual(check(change).status, 0, JSON.stringify(change));

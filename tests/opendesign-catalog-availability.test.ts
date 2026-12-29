@@ -798,7 +798,7 @@ async function startCatalogCanvas(runtime: ReturnType<typeof manageOpenDesignFix
       item.click();
     }, match);
   };
-  return { studio, project, canvas, page, choose, canvasUrl: `${url}/projects/${project.id}/canvas/${canvas.id}` };
+  return { studio, project, canvas, page, choose, canvasUrl: `${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN` };
 }
 
 test('OPEND-7130: quick-connect persists a speech voice only for the voiceover input', async t => {

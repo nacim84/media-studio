@@ -599,7 +599,7 @@ describe('OPEND-7072 Headless Chrome E2E', () => {
       });
 
       // 1. All 8 node types open QuickConnectMenu with valid options & polished zh tooltip
-      await page.goto(`${url}/projects/${project.id}/canvas/${allNodesCanvas.id}`, {
+      await page.goto(`${url}/projects/${project.id}/canvas/${allNodesCanvas.id}?lang=zh-CN`, {
         waitUntil: 'domcontentloaded',
       });
       await page.waitForSelector('.react-flow__node[data-id="n-stage3d"]', { timeout: 10000 });

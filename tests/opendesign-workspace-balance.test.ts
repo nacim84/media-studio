@@ -1655,7 +1655,7 @@ test('OPEND-7175: returning to home synchronizes the account, plan and balance w
     const text = document.querySelector('.otv-sidebar-footer')?.textContent;
     return expected.every(value => text?.includes(value));
   }, {}, values);
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${url}/?lang=zh-CN`, { waitUntil: 'domcontentloaded' });
   await expectSidebar('Amy Shang', 'Go 套餐', '$0.4345');
   const identity = await page.$eval('[data-testid="sidebar-user-btn"]', button => {
     const name = button.querySelector('.otv-sidebar-name')!.getBoundingClientRect();
@@ -1757,8 +1757,8 @@ test('headless browser verifies Account workspace switch, Usage cloud balance se
   await page.setViewport({ width: 1440, height: 900 });
   page.setDefaultTimeout(12_000);
   await page.evaluateOnNewDocument(() => {
-    localStorage.setItem('opentv:locale', 'zh-CN');
-    localStorage.setItem('opentv:theme', 'dark');
+    localStorage.setItem('opentv.locale', 'zh-CN');
+    localStorage.setItem('opentv.theme', 'dark');
   });
 
   const capture = async (name: string) => {

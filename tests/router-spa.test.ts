@@ -731,7 +731,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(7000);
     await page.setViewport({ width: 1280, height: 800 });
-    await page.goto(url + '/assets');
+    await page.goto(url + '/assets?lang=zh-CN');
     const view = '[data-testid="assets-view"]';
     const search = `${view} input`;
     const names = () => page.$$eval(`${view} .otv-asset-body > [title]`, elements =>

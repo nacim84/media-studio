@@ -271,7 +271,8 @@ describe('OPEND-7406: cross-port UI preference persistence & legacy migration', 
       }).initial.languagePreference;
     }
     bootstrapDocument({});
-    assert.equal(initial(), 'zh-CN');
+    assert.equal(initial(), 'system');
+    assert.equal(initial({ locale: 'fr-FR' }), 'fr-FR');
     t.after(bindHost(createStandaloneHost({ __OPENTV_DESKTOP__: { platform: 'linux' } })));
     assert.equal(initial({ locale: 'zh-CN' }), 'zh-CN');
     bootstrapDocument({ locale: 'ja-JP' }, { locale: 'explicit' });

@@ -375,7 +375,7 @@ test('OPEND-7745: dock renders concurrency-free waivers, discounted exact=false 
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   await isolatePricingPage(page, url);
-  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`);
   await page.waitForSelector('.react-flow__node[data-id="video"]');
   await page.$eval('.react-flow__node[data-id="video"]', el => (el as HTMLElement).click());
 

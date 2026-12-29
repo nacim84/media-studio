@@ -478,12 +478,7 @@ describe('OPEND-7355 & OPEND-7357: provider save responsiveness and friendly con
       const pageErrors: string[] = [];
       page.on('pageerror', (err) => pageErrors.push(err instanceof Error ? err.message : String(err)));
 
-      await page.evaluateOnNewDocument((mode) => {
-        localStorage.setItem('opentv:theme', mode);
-        localStorage.setItem('opentv:locale', 'zh-CN');
-      }, theme);
-
-      await page.goto(`${url}/settings/providers?theme=${theme}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${url}/settings/providers?theme=${theme}&lang=zh-CN`, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('[data-testid="settings-providers-panel"] .otv-sc-list-item', { timeout: 15_000 });
 
       await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('.otv-sc-list-item')]

@@ -31,6 +31,8 @@ export async function fundingFixture(t: TestContext, webDistDir?: string) {
   const funding = { started: Promise.withResolvers<void>(), closed: Promise.withResolvers<void>(), hold: undefined as Promise<void> | undefined };
   const received: { tools?: unknown[] }[] = [];
   const link = httpServer(async (req, res) => {
+    // These tests advance mocked timers; do not leave idle HTTP connections running on them.
+    res.setHeader('Connection', 'close');
     const target = req.url ?? '';
     const json = (body: unknown) => res.end(JSON.stringify(body));
     if (target.endsWith('/workspaces')) return json({ items: workspaces });

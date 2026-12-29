@@ -42,7 +42,7 @@ test('PR-682: AtlasCloud video duration controls follow HappyWan and Seedance de
     const page = await browser.newPage();
     page.setDefaultTimeout(15_000);
     await page.setViewport({ width: 1440, height: 900 });
-    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`);
     await page.waitForSelector('.react-flow__node[data-id="video"]');
     await page.$eval('.react-flow__node[data-id="video"]', element => (element as HTMLElement).click());
     await page.waitForSelector('[data-testid="dock-models-btn"]');
@@ -134,7 +134,7 @@ test('selecting unconfigured video and BGM nodes renders effective specs and mod
   page.on('request', req => {
     if (req.method() === 'PUT' && req.url().includes(`/canvases/${canvas.id}`)) canvasPuts.push(req.url());
   });
-  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
+  await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`);
   await page.waitForSelector('.react-flow__node[data-id="vid1"]');
 
   // Select the unconfigured video node: Dock renders effective 16:9 · 1080P · 10s and inferred I2V mode without mutating node.data.
