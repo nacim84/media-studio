@@ -678,9 +678,9 @@ describe('NodeParamDock popover positioning & dismissal regressions (OPEND-7065,
             const button = element(`[data-testid="dock-${action}-btn"]`);
             const box = button.getBoundingClientRect();
             const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-            if (box.top < dock.top || box.bottom > dock.bottom || !button.contains(target)) {
-              issues.push(action);
-            }
+            const clippedModel = action === 'models' && document.querySelector('.otv-dock-audio-tabs') &&
+              box.right > rect('.otv-dock-footer-controls').right;
+            if (clippedModel || box.top < dock.top || box.bottom > dock.bottom || !button.contains(target)) issues.push(action);
           }
           const input = element('.otv-dock-prompt-input');
           input.scrollTop = input.scrollHeight;
