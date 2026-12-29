@@ -1,5 +1,6 @@
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
-import { ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_SPEC } from '../../shared/local-agent-models.ts';
+import { imageAspectRatio } from '../../shared/image-ratios.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_SPEC } from '../../shared/local-agent-models.ts';
 import type { NodeModelBindingInput, NodeModelBindingResult } from '../providers/store.ts';
 import type { FrameReviewer } from '../remake/keyframe-review.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
@@ -19,6 +20,10 @@ import type { BeforeVideoDispatch, VideoQueueStateEvent } from '../providers/ope
 import type { VideoReceipt } from '../providers/media-recovery.ts';
 import type { AspectRatio, CanvasNode, CanvasNodeData } from '../../shared/types.ts';
 import type { ExecutionOptions } from './execution-guard.ts';
+
+export function executionImageRatio(data: CanvasNodeData, projectRatio?: AspectRatio) {
+  return imageAspectRatio(data.aspectRatio, data.model?.trim() === ASTRA_IMAGE_MODEL_ID ? ASTRA_SCENE_SPEC.aspectRatio : projectRatio);
+}
 
 export function executionVideoSpec(data: CanvasNodeData, projectRatio?: AspectRatio) {
   const scene = data.model?.trim() === ASTRA_SCENE_MODEL_ID ? ASTRA_SCENE_SPEC : undefined;

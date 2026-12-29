@@ -6,6 +6,8 @@ export const CODEX_IMAGE_MODEL_ID = 'codex:image';
 export const CODEX_IMAGE_PROVIDER_ID = 'codex-image';
 export const CODEX_VIDEO_MODEL_ID = 'codex:video';
 export const CODEX_VIDEO_PROVIDER_ID = 'codex-video';
+export const ASTRA_IMAGE_MODEL_ID = 'codex:astra-image';
+export const ASTRA_IMAGE_PROVIDER_ID = 'codex-astra-image';
 export const ASTRA_SCENE_MODEL_ID = 'codex:astra-scene';
 export const ASTRA_SCENE_PROVIDER_ID = 'codex-astra-scene';
 export const ASTRA_SCENE_SPEC = { duration: 5, resolution: '360p', aspectRatio: '16:9', width: 640, height: 360, fps: 24 } as const;
@@ -15,8 +17,20 @@ export const CODEX_VIDEO_DIMENSIONS: Readonly<Record<string, readonly [number, n
 };
 export const CODEX_VIDEO_DURATIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
+export function codexMediaProvider(id: string, modality: string) {
+  if (modality === 'image') {
+    if (id === CODEX_IMAGE_MODEL_ID) return CODEX_IMAGE_PROVIDER_ID;
+    if (id === ASTRA_IMAGE_MODEL_ID) return ASTRA_IMAGE_PROVIDER_ID;
+  }
+  if (modality === 'video') {
+    if (id === CODEX_VIDEO_MODEL_ID) return CODEX_VIDEO_PROVIDER_ID;
+    if (id === ASTRA_SCENE_MODEL_ID) return ASTRA_SCENE_PROVIDER_ID;
+  }
+  return undefined;
+}
+
 export function isCodexMediaModel(id: string) {
-  return id === CODEX_IMAGE_MODEL_ID || id === CODEX_VIDEO_MODEL_ID || id === ASTRA_SCENE_MODEL_ID;
+  return Boolean(codexMediaProvider(id, 'image') || codexMediaProvider(id, 'video'));
 }
 
 /**

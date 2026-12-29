@@ -1,0 +1,17 @@
+{
+  "image_astra_input": {
+    "zh": "Astra / Blender 仅支持从文字生成一张 360p、16:9 的图片。",
+    "en": "Use text only for one 360p, 16:9 Astra Blender image.",
+    "fr-FR": "Astra Blender génère une seule image 360p en 16:9, à partir de texte uniquement."
+  },
+  "video_astra_scene_input": {
+    "zh": "请输入文字或使用一张原始 Astra Blender PNG，生成一段 5 秒、360p、16:9 的无声视频。",
+    "en": "Use text or a single original Astra Blender PNG for one silent 5 s 360p 16:9 clip.",
+    "fr-FR": "Utilisez du texte ou un seul PNG original Astra Blender pour un clip muet de 5 s en 360p, 16:9."
+  },
+  "video_codex_edit_input": {
+    "zh": "Codex Video 需要编辑提示词和一张图片或一段视频，不支持其他素材或音频。",
+    "en": "Codex Video needs an editing prompt and one image or clip, without extra sources or audio.",
+    "fr-FR": "Codex Video nécessite une consigne de montage et une seule image ou vidéo, sans autre source ni audio."
+  }
+}

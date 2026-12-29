@@ -155,7 +155,7 @@ import {
   createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
 } from './providers/store.ts';
 import { isModelAvailable } from '../shared/model-capabilities.ts';
-import { CODEX_IMAGE_MODEL_ID, isCodexMediaModel } from '../shared/local-agent-models.ts';
+import { isCodexMediaModel } from '../shared/local-agent-models.ts';
 import { currentTextTarget } from './agents/text-target.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
@@ -2548,7 +2548,7 @@ export async function createServer(
         if (typeof raw !== 'string') continue;
         const modelId = raw.trim();
         if (!modelId || modelId === prevDefaults[modality]) continue;
-        if (isCodexMediaModel(modelId)) return c.json({ error: modelId === CODEX_IMAGE_MODEL_ID ? 'Select Codex Image on an Image node, not as a settings default.' : 'Select the Codex video model on a Video node, not as a settings default.' }, 400);
+        if (isCodexMediaModel(modelId)) return c.json({ error: 'Select the Codex media model on a canvas node, not as a settings default.' }, 400);
         changed.push({ modality, modelId });
       }
       if (changed.length > 0) {

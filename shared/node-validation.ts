@@ -13,7 +13,8 @@ import { canvasFrameIssue, plannedInputPaths } from './video-frames.ts';
 import { BRAND } from './brand.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
-import { codexVideoInputIssue } from './codex-video-inputs.ts';
+import codexCopy from './codex-input-copy.json' with { type: 'json' };
+import { codexImageInputIssue, codexVideoInputIssue } from './codex-video-inputs.ts';
 import { editCopy, editFailure } from './compatible-edit.ts';
 import { getFrameReferenceConflictModel, isModelAvailable, matchOpenDesignModel, modelMatchesMediaMode } from './model-capabilities.ts';
 import { isSeedanceModel } from './compatible-provider.ts';
@@ -54,13 +55,12 @@ export type NodeValidationReasonCode =
   | 'text_missing_input'
   | 'script_missing_input'
   | 'director_missing_input'
+  | keyof typeof codexCopy
   | 'image_t2i_missing_prompt'
   | 'image_reference_model_conflict'
   | 'image_i2i_missing_source'
   | 'image_upscale_missing_source'
   | 'upscale_invalid_spec'
-  | 'video_codex_edit_input'
-  | 'video_astra_scene_input'
   | 'video_t2v_missing_prompt'
   | 'video_i2v_missing_first_frame'
   | 'video_frame_reference_conflict'
@@ -121,7 +121,6 @@ export interface ResolvedNodeValidationInput {
   directAudioCount: number;
 }
 
-const codexVideoInput = 'Codex Video needs an editing prompt and one image or clip, without extra sources or audio.';
 const VALIDATION_MESSAGES: Record<
   Exclude<NodeValidationReasonCode, keyof typeof referenceLinkCopy | 'video_ref_single_image'>,
   { zh: string; en: string } & Partial<Record<NodeValidationLocale, string>>
@@ -158,8 +157,7 @@ const VALIDATION_MESSAGES: Record<
     zh: '高清放大不支持当前规格，请重新选择放大倍率或输出分辨率。',
     en: 'Unsupported upscale setting. Select a supported scale or output resolution.',
   },
-  video_codex_edit_input: { zh: codexVideoInput, en: codexVideoInput },
-  video_astra_scene_input: { zh: 'Astra / Blender requires one silent 5 s 360p 16:9 video from text only.', en: 'Astra / Blender requires one silent 5 s 360p 16:9 video from text only.' },
+  ...codexCopy,
   video_t2v_missing_prompt: {
     zh: '文生视频模式缺少有效提示词，请输入画面描述或连接上游文本节点。',
     en: 'Text-to-video requires a prompt or an upstream text node.',
@@ -735,6 +733,7 @@ export function validateResolvedNodeInputs(
     }
     case 'image': {
       const imageMode = normalizeImageMode(node.data.mode, node.data.model);
+      if (codexImageInputIssue(input, imageMode)) return makeIssue('image_astra_input', imageMode);
       if (!input.deferImageModelCheck && input.directImageCount > 0 && imageMode !== 'upscale' && node.data.model) {
         const resolved = resolveModelAlias(node.data.model);
         const current = input.models?.find(m => m.modality === 'image' && (m.id === node.data.model || m.id === resolved) &&

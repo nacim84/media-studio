@@ -123,7 +123,7 @@ import { saveLocalMedia } from './local-media-save.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
 import {
-  CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID,
+  ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, CODEX_VIDEO_PROVIDER_ID, codexMediaProvider,
   isCodexMediaModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId,
 } from '../../shared/local-agent-models.ts';
 import type { CodexMediaClient } from './codex-media.ts';
@@ -1553,8 +1553,8 @@ export class ProviderService {
     if (isCodexMediaModel(rawId)) {
       return (await import('./codex-media.ts')).resolveCodexMedia(rawId, fallbackModality, explicitProviderId, context, this.codexMediaEnv, signal);
     }
-    if (explicitProviderId === CODEX_VIDEO_PROVIDER_ID || explicitProviderId === ASTRA_SCENE_PROVIDER_ID) {
-      throw new ModelUnavailableError(rawId, 'Select the Codex video model explicitly. No fallback is authorized.');
+    if (explicitProviderId === CODEX_VIDEO_PROVIDER_ID || explicitProviderId === ASTRA_SCENE_PROVIDER_ID || explicitProviderId === ASTRA_IMAGE_PROVIDER_ID) {
+      throw new ModelUnavailableError(rawId, 'Select the Codex media model explicitly. No fallback is authorized.');
     }
     if (fallbackModality !== 'text' && (parseLocalCodingAgentId(rawId, explicitProviderId) ||
         (rawId === 'sculta-3d' && (!explicitProviderId || explicitProviderId === 'sculta')) ||
@@ -2280,12 +2280,8 @@ export class ProviderService {
     const retainBinding = h3 && ('previousModel' in input ? input.previousModel?.trim() === rawModel : h3.id !== rawModel);
     const rawProviderId = input.providerId?.trim() || (retainBinding && input.previousProviderId?.trim()) || '';
     const modeLower = (input.mode ?? '').trim().toLowerCase();
-    if (rawModel === CODEX_IMAGE_MODEL_ID && modality === 'image') {
-      return { model: rawModel, providerId: CODEX_IMAGE_PROVIDER_ID };
-    }
-    if (modality === 'video' && (rawModel === CODEX_VIDEO_MODEL_ID || rawModel === ASTRA_SCENE_MODEL_ID)) {
-      return { model: rawModel, providerId: rawModel === ASTRA_SCENE_MODEL_ID ? ASTRA_SCENE_PROVIDER_ID : CODEX_VIDEO_PROVIDER_ID };
-    }
+    const codexProvider = codexMediaProvider(rawModel, modality);
+    if (codexProvider) return { model: rawModel, providerId: codexProvider };
     if (usesRunway(input) || (input.nodeType === 'video' && videoUpscaleProtocol(rawModel))) return { model: rawModel, providerId: rawProviderId };
     if ((rawModel || rawProviderId === 'atlascloud') && atlasUpscalerForNode(input.nodeType, input)) {
       return { model: rawModel || undefined, providerId: 'atlascloud' };
@@ -2718,8 +2714,8 @@ export class ProviderService {
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     if (codex) {
-      const { generateCodexImage } = await import('./codex-image.ts');
-      const output = await generateCodexImage(req, codex);
+      const output = model.id === ASTRA_IMAGE_MODEL_ID ? await (await import('./astra-scene.ts')).renderAstraImage(req, codex)
+        : await (await import('./codex-image.ts')).generateCodexImage(req, codex);
       const outputs = await saveOutputIfRequested([output], req.saveToPath);
       return { modelId: model.id, providerId: provider.id, estimatedCostUsd: 0, outputs };
     }

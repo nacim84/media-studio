@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../server/index.ts';
 import { toAssetRef } from '../server/projects/asset-paths.ts';
-import { ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID, CODEX_VIDEO_MODES } from '../shared/local-agent-models.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID, CODEX_VIDEO_MODES } from '../shared/local-agent-models.ts';
 import type { CanvasNodeData, ModelDescriptor } from '../shared/types.ts';
 import { getTranslations } from '../web/src/i18n/index.ts';
 import { browserTestConfig, launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
@@ -26,17 +26,23 @@ const codexVideo: ModelDescriptor = {
   capabilities: { resolutions: ['720p'], defaultResolution: '720p', durations: [1, 2, 3, 4, 5], defaultDuration: 5 },
 };
 
+const astraImage: ModelDescriptor = {
+  ...codexImage, id: ASTRA_IMAGE_MODEL_ID, providerId: ASTRA_IMAGE_PROVIDER_ID,
+  name: 'Codex / Astra Blender Image', displayName: 'Codex / Astra Blender Image',
+  capabilities: { resolutions: ['360p'], defaultResolution: '360p', aspectRatios: ['16:9'], defaultAspectRatio: '16:9' },
+};
 const astraScene: ModelDescriptor = {
   ...codexVideo, id: ASTRA_SCENE_MODEL_ID, providerId: ASTRA_SCENE_PROVIDER_ID,
   name: 'Codex / Astra Blender Scene', displayName: 'Codex / Astra Blender Scene',
-  categories: ['text-to-video'], supportedModes: ['text-to-video'],
+  categories: ['text-to-video', 'image-to-video'], supportedModes: ['text-to-video', 'image-to-video'],
   description: 'Text to animated 3D scene, rendered on an isolated Blender worker.', estimatedSeconds: 600,
   capabilities: { resolutions: ['360p'], defaultResolution: '360p', durations: [5], defaultDuration: 5, aspectRatios: ['16:9'], defaultAspectRatio: '16:9' },
 };
 
-for (const [type, model, chained] of [
+for (const [type, model, chained, reuse] of [
   ['image', codexImage, false], ['video', codexVideo, false], ['video', astraScene, false], ['video', codexVideo, true],
-] as const) test(`select ${model.name} on a ${chained ? 'chained ' : ''}${type} node without OpenDesign sign-in`, async t => {
+  ['image', astraImage, false], ['video', astraScene, false, true],
+] as const) test(`select ${model.name} on a ${reuse ? 'preview ' : chained ? 'chained ' : ''}${type} node without OpenDesign sign-in`, async t => {
   const executablePath = resolveChromeBinary();
   const webDistDir = path.resolve('web/dist');
   if (!executablePath || !existsSync(path.join(webDistDir, 'index.html'))) return t.skip('Requires a built web/dist and Chrome');
@@ -60,14 +66,14 @@ for (const [type, model, chained] of [
   const data: Partial<CanvasNodeData> = { prompt: 'Alpine sunrise', mode: 'text-to-image' };
   if (chained) {
     Object.assign(data, { prompt: 'Fade to black', mode: 'video-extend' });
-  } else if (model.id === ASTRA_SCENE_MODEL_ID) {
+  } else if (model.id === ASTRA_SCENE_MODEL_ID && !reuse) {
     Object.assign(data, { prompt: 'A flower moving in a gentle breeze', mode: 'text-to-video' });
   } else if (type === 'video') {
     const source = await handle.store.saveAssetBuffer(project.id, {
       filename: 'source.png', kind: 'image', role: 'first_frame',
       buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64'),
     });
-    Object.assign(data, { prompt: 'Slow zoom in', mode: 'image-to-video', inputAssets: [toAssetRef(source)] });
+    Object.assign(data, { prompt: reuse ? '' : 'Slow zoom in', mode: 'image-to-video', inputAssets: [toAssetRef(source)] });
   }
   const { node } = await handle.store.addNode(project.id, canvas.id, { type, position: { x: 290, y: 180 }, data });
   if (chained) {
@@ -102,7 +108,7 @@ for (const [type, model, chained] of [
   await openPicker();
   assert.equal(await page.$(codex), null);
   const captures = browserTestConfig.screenshots;
-  const captureName = chained ? 'astra-chained' : model.id === ASTRA_SCENE_MODEL_ID ? 'astra-scene' : `codex-${type}`;
+  const captureName = chained ? 'astra-chained' : reuse ? 'astra-preview' : model.id.replace(':', '-');
   if (captures) await page.screenshot({ path: path.join(captures, `${captureName}-before.png`) });
   available = true;
   await openPicker();
@@ -125,6 +131,7 @@ for (const [type, model, chained] of [
       return button && !button.disabled;
     });
   }
+  if (reuse) assert.ok((await page.$eval('.otv-param-dock', dock => dock.textContent))?.includes(getTranslations('zh-CN').astraScene.savedMotion));
   const updated = await handle.store.getCanvas(project.id, canvas.id);
   const saved = updated.nodes.find(item => item.id === node.id)!;
   if (chained) {
@@ -133,11 +140,13 @@ for (const [type, model, chained] of [
   }
   assert.equal(saved.data.model, model.id);
   assert.equal(saved.data.providerId, model.providerId);
-  if (type === 'video') assert.equal(saved.data.resolution, model.capabilities?.defaultResolution);
+  if (model.capabilities) assert.equal(saved.data.resolution, model.capabilities.defaultResolution);
+  if (model.id === ASTRA_IMAGE_MODEL_ID) assert.equal(saved.data.aspectRatio, '16:9');
   if (model.id === ASTRA_SCENE_MODEL_ID) {
-    assert.equal(saved.data.mode, 'text-to-video');
+    assert.equal(saved.data.mode, reuse ? 'image-to-video' : 'text-to-video');
     assert.equal(saved.data.aspectRatio, '16:9');
     assert.equal(saved.data.durationSec, 5);
-    assert.ok(!saved.data.inputAssets?.length && !saved.data.generateAudio);
+    assert.equal(saved.data.inputAssets?.length ?? 0, reuse ? 1 : 0);
+    assert.ok(!saved.data.generateAudio);
   }
 });

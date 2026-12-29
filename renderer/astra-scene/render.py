@@ -84,12 +84,14 @@ def build(spec):
 if __name__ == '__main__':
     progress = Path(sys.argv[sys.argv.index('--') + 1])
     scene = build(json.loads(Path('scene.json').read_text()))
+    if sys.argv[-1] == 'preview':
+        scene.frame_end = 1
     scene.render.filepath = str(Path.cwd() / 'frame-')
 
     def on_frame(current, *_):
         pending = progress.with_suffix('.tmp')
         try:
-            pending.write_text(json.dumps({'progress': round(100 * current.frame_current / 120)}))
+            pending.write_text(json.dumps({'progress': round(100 * current.frame_current / current.frame_end)}))
             pending.replace(progress)
         except FileNotFoundError:
             return  # The requester removed the spool directory during cancellation.

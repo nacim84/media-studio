@@ -5,6 +5,7 @@ import { parse as parseToml } from 'smol-toml';
 import {
   CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID,
   CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS, CODEX_VIDEO_MODES, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, ASTRA_SCENE_SPEC,
+  ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID,
 } from '../../shared/local-agent-models.ts';
 import { normalizeImageMode, normalizeVideoMode } from '../../shared/node-validation.ts';
 import type { ModelDescriptor, ModelModality, ProviderConfig } from '../../shared/types.ts';
@@ -21,6 +22,7 @@ const missingVideoTools = 'Install ffprobe on the OpenTV host to use Codex Video
 const imageProvider = { id: CODEX_IMAGE_PROVIDER_ID, name: 'Codex', kind: 'local-agent', enabled: true } satisfies ProviderConfig;
 const videoProvider = { ...imageProvider, id: CODEX_VIDEO_PROVIDER_ID };
 const astraProvider = { ...imageProvider, id: ASTRA_SCENE_PROVIDER_ID };
+const previewProvider = { ...imageProvider, id: ASTRA_IMAGE_PROVIDER_ID };
 const imageModel = {
   id: CODEX_IMAGE_MODEL_ID, name: 'Codex Image', displayName: 'Codex Image',
   providerId: imageProvider.id, providerKind: imageProvider.kind, modality: 'image',
@@ -41,21 +43,30 @@ const videoModel = {
   },
 } satisfies ModelDescriptor;
 
+const astraSize = {
+  resolutions: [ASTRA_SCENE_SPEC.resolution], defaultResolution: ASTRA_SCENE_SPEC.resolution,
+  aspectRatios: [ASTRA_SCENE_SPEC.aspectRatio], defaultAspectRatio: ASTRA_SCENE_SPEC.aspectRatio,
+};
+const previewModel = {
+  ...imageModel, id: ASTRA_IMAGE_MODEL_ID, providerId: previewProvider.id,
+  name: 'Codex / Astra Blender Image', displayName: 'Codex / Astra Blender Image',
+  description: 'Render the first frame as a PNG with embedded 3D scene data. Use the original PNG in Astra Blender Scene to animate it.',
+  capabilities: { ...astraSize, maxInputImages: 0 },
+} satisfies ModelDescriptor;
 const astraModel = {
   ...videoModel,
   id: ASTRA_SCENE_MODEL_ID, providerId: astraProvider.id,
   name: 'Codex / Astra Blender Scene', displayName: 'Codex / Astra Blender Scene',
-  description: 'Text to animated 3D scene, rendered on an isolated Blender worker. No input media or audio.',
-  categories: ['local-agent', 'text-to-video'], supportedModes: ['text-to-video'], estimatedSeconds: 600,
+  description: 'Plan from text or animate the original Astra Blender PNG using its saved motion, without a new prompt or model call.',
+  categories: ['local-agent', 'text-to-video', 'image-to-video'], supportedModes: ['text-to-video', 'image-to-video'], estimatedSeconds: 600,
   capabilities: {
     durations: [ASTRA_SCENE_SPEC.duration], defaultDuration: ASTRA_SCENE_SPEC.duration,
-    resolutions: [ASTRA_SCENE_SPEC.resolution], defaultResolution: ASTRA_SCENE_SPEC.resolution,
-    aspectRatios: [ASTRA_SCENE_SPEC.aspectRatio], defaultAspectRatio: ASTRA_SCENE_SPEC.aspectRatio, maxInputImages: 0,
+    ...astraSize, maxInputImages: 1,
   },
 } satisfies ModelDescriptor;
 
-async function astraWorkerReason(queue?: string) {
-  return await (await import('./astra-scene.ts')).astraWorkerAvailable(queue)
+async function astraWorkerReason(queue?: string, preview = false) {
+  return await (await import('./astra-scene.ts')).astraWorkerAvailable(queue, preview)
     ? undefined : 'Start the isolated Astra Blender render worker on the OpenTV host.';
 }
 
@@ -107,13 +118,13 @@ async function inspectCodexMedia(base: NodeJS.ProcessEnv, signal?: AbortSignal):
 }
 
 export async function listCodexMedia(base: NodeJS.ProcessEnv, opts: { modality?: ModelModality; providerId?: string; signal?: AbortSignal }): Promise<ModelDescriptor[]> {
-  const models = [imageModel, videoModel, ...(base.OPENTV_ASTRA_SCENE_QUEUE ? [astraModel] : [])].filter(model =>
+  const models = [imageModel, videoModel, ...(base.OPENTV_ASTRA_SCENE_QUEUE ? [previewModel, astraModel] : [])].filter(model =>
     (!opts.modality || opts.modality === model.modality) && (!opts.providerId || opts.providerId === model.providerId));
   if (!models.length) return [];
   const client = await inspectCodexMedia(base, opts.signal);
   return Promise.all(models.map(async model => {
     const reason = 'error' in client ? client.error : model.modality === 'video' && !client.ffprobe ? missingVideoTools
-      : model.id === ASTRA_SCENE_MODEL_ID ? await astraWorkerReason(base.OPENTV_ASTRA_SCENE_QUEUE) : undefined;
+      : model === astraModel || model === previewModel ? await astraWorkerReason(base.OPENTV_ASTRA_SCENE_QUEUE, model === previewModel) : undefined;
     return { ...model, ...(reason
       ? { available: false, disabledReason: reason, unavailableReason: reason }
       : { available: true }) };
@@ -122,10 +133,11 @@ export async function listCodexMedia(base: NodeJS.ProcessEnv, opts: { modality?:
 
 export async function resolveCodexMedia(rawId: string, modality: ModelModality, providerId: string | undefined,
   context: ResolveModelContext | undefined, base: NodeJS.ProcessEnv | undefined, signal?: AbortSignal) {
-  const image = rawId === CODEX_IMAGE_MODEL_ID;
+  const preview = rawId === ASTRA_IMAGE_MODEL_ID;
+  const image = preview || rawId === CODEX_IMAGE_MODEL_ID;
   const astra = rawId === ASTRA_SCENE_MODEL_ID;
-  const model = image ? imageModel : astra ? astraModel : videoModel;
-  const provider = image ? imageProvider : astra ? astraProvider : videoProvider;
+  const model = preview ? previewModel : image ? imageModel : astra ? astraModel : videoModel;
+  const provider = preview ? previewProvider : image ? imageProvider : astra ? astraProvider : videoProvider;
   if (!base || modality !== model.modality || ((providerId || context?.requireProvider) && providerId !== provider.id)) {
     throw new ModelUnavailableError(rawId, `${model.name} is unavailable for this request. No fallback is authorized.`);
   }
@@ -135,17 +147,18 @@ export async function resolveCodexMedia(rawId: string, modality: ModelModality, 
   }
   if (!image) {
     const mode = normalizeVideoMode(context?.mode, rawId, context?.hasFirstFrame);
-    if (astra ? mode !== 'text-to-video' || context?.hasFirstFrame || context?.hasLastFrame || context?.hasReferenceImages ||
+    const sceneInput = mode === 'image-to-video' ? context?.hasFirstFrame !== false : mode === 'text-to-video' && !context?.hasFirstFrame;
+    if (astra ? !sceneInput || context?.hasLastFrame || context?.hasReferenceImages ||
       context?.hasVideoInput || context?.hasAudioInput : !CODEX_VIDEO_MODES.some(item => item === mode)) {
-      throw new ModelUnavailableError(rawId, astra ? 'Astra / Blender supports Text to Video without input media only.'
+      throw new ModelUnavailableError(rawId, astra ? 'Astra / Blender needs text without input media or one original Astra Blender PNG as the first frame.'
         : 'Codex Video supports Image to Video and Video Edit only.');
     }
   }
   const codex = await inspectCodexMedia(base, signal);
   if ('error' in codex) throw new MissingProviderCredentialsError(codex.error);
   if (!image && !codex.ffprobe) throw new MissingProviderCredentialsError(missingVideoTools);
-  if (astra) {
-    const reason = await astraWorkerReason(base.OPENTV_ASTRA_SCENE_QUEUE);
+  if (astra || preview) {
+    const reason = await astraWorkerReason(base.OPENTV_ASTRA_SCENE_QUEUE, preview);
     if (reason) throw new ModelUnavailableError(rawId, reason);
     codex.astraQueue = base.OPENTV_ASTRA_SCENE_QUEUE;
   }

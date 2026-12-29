@@ -105,6 +105,8 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   opendesign: 'opendesign',
   'local-minimax-h3': 'minimax',
   'codex-image': 'codex',
+  'codex-astra-image': 'codex',
+  'codex-astra-scene': 'codex',
   'openai-compatible': 'openai',
   'fal-ai': 'fal',
   wavespeedai: 'wavespeed',

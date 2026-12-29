@@ -1,4 +1,4 @@
-import { ASTRA_SCENE_MODEL_ID, isCodexMediaModel } from './local-agent-models.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, isCodexMediaModel } from './local-agent-models.ts';
 import { videoUpscaleProtocol } from './video-upscale.ts';
 import { runwayModelId } from './runway-id.ts';
 import { agnesVideoResolutions, requiresCompatibleKey } from './compatible-provider.ts';
@@ -220,7 +220,7 @@ export function reconcileNodeParamsForModel(
   const allowedRatios = getAllowedAspectRatios(nodeType, model, current.mode);
 
   let effectiveRatio: string | undefined = current.aspectRatio;
-  if (allowedRatios.length > 0 && (effectiveRatio ? !allowedRatios.includes(effectiveRatio) : model?.id === ASTRA_SCENE_MODEL_ID)) {
+  if (allowedRatios.length > 0 && (effectiveRatio ? !allowedRatios.includes(effectiveRatio) : model?.id === ASTRA_SCENE_MODEL_ID || model?.id === ASTRA_IMAGE_MODEL_ID)) {
     const defRatioRaw =
       nodeType === 'image'
         ? getActiveImageProfiles(model, current.mode).defaultProfile?.aspectRatio ?? caps?.defaultAspectRatio

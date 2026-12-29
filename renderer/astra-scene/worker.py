@@ -31,7 +31,9 @@ def read_scene(request):
     if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
         raise ValueError('bad request size or type')
     value = json.loads(request.read_bytes(), parse_constant=lambda _: None)
-    if not isinstance(value, dict) or set(value) != {'scene'}:
+    preview = isinstance(value, dict) and value.get('output') == 'png'
+    expected = {'scene', 'output'} if preview else {'scene'}
+    if not isinstance(value, dict) or set(value) != expected:
         raise ValueError('bad request shape')
     scene = value['scene']
     SCHEMA.validate(scene)
@@ -54,9 +56,9 @@ def read_scene(request):
         if frames[0] != 1 or frames != sorted(set(frames)):
             raise ValueError('motion must start at zero and use increasing frames')
         changed |= any(any(key[field] != motion[0][field] for field in ('position', 'rotation', 'scale')) for key in motion[1:])
-    if vertices > 8000 or triangles > 16000 or not changed:
-        raise ValueError('scene must contain bounded geometry and real object motion')
-    return scene
+    if vertices > 8000 or triangles > 16000 or (not preview and not changed):
+        raise ValueError('scene must contain bounded geometry and real object motion for video')
+    return scene, preview
 
 
 def active(job):
@@ -67,7 +69,7 @@ def active(job):
 
 
 def heartbeat():
-    atomic_json(QUEUE / 'worker.json', {'version': 1})
+    atomic_json(QUEUE / 'worker.json', {'version': 1, 'preview': True})
 
 
 def run_job(job, args, folder, deadline):
@@ -93,7 +95,7 @@ def run_job(job, args, folder, deadline):
 
 def render(job):
     try:
-        scene = read_scene(job / 'request.json')
+        scene, preview = read_scene(job / 'request.json')
     except (OSError, ValueError, RecursionError, ArithmeticError, TypeError, ValidationError):
         if active(job):
             atomic_json(job / 'error.json', {'code': 'invalid_scene'})
@@ -104,20 +106,22 @@ def render(job):
             folder = Path(name)
             (folder / 'scene.json').write_text(json.dumps(scene, allow_nan=False))
             run_job(job, ['blender', '--background', '--factory-startup', '--disable-autoexec', '--threads', '2',
-                          '--python-exit-code', '1', '--python', str(ROOT / 'render.py'), '--', str(job / 'progress.json')],
-                    folder, deadline)
-            if not all((folder / f'frame-{n:04}.png').is_file() for n in range(1, 121)):
-                raise RuntimeError('missing animation frames')
-            run_job(job, ['ffmpeg', '-nostdin', '-v', 'error', '-framerate', '24', '-start_number', '1', '-i', 'frame-%04d.png',
-                          '-frames:v', '120', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-threads', '2',
-                          '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'render.mp4'], folder, deadline)
-            if active(job):
+                          '--python-exit-code', '1', '--python', str(ROOT / 'render.py'), '--', str(job / 'progress.json'),
+                          'preview' if preview else 'video'], folder, deadline)
+            result = folder / 'frame-0001.png'
+            if not preview:
+                if not all((folder / f'frame-{n:04}.png').is_file() for n in range(1, 121)):
+                    raise RuntimeError('missing animation frames')
+                run_job(job, ['ffmpeg', '-nostdin', '-v', 'error', '-framerate', '24', '-start_number', '1', '-i', 'frame-%04d.png',
+                              '-frames:v', '120', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-threads', '2',
+                              '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'render.mp4'], folder, deadline)
                 result = folder / 'render.mp4'
+            if active(job):
                 if not 0 < result.stat().st_size <= 50 * 1024 ** 2:
                     raise RuntimeError('bad output size')
                 pending = job / 'output.part'
                 shutil.copyfile(result, pending)
-                pending.replace(job / 'output.mp4')
+                pending.replace(job / ('output' + result.suffix))
     except InterruptedError:
         return  # The requester cancelled or abandoned the job.
     except (RuntimeError, ValueError, OSError) as error:
@@ -135,7 +139,7 @@ def main():
             try:
                 if time.time() - job.stat().st_mtime > 3600:
                     shutil.rmtree(job)
-                elif active(job) and not (job / 'output.mp4').exists() and not (job / 'error.json').exists():
+                elif active(job) and not any((job / file).exists() for file in ('output.mp4', 'output.png', 'error.json')):
                     render(job)
             except FileNotFoundError:
                 continue  # The server removed the request while the worker was checking it.

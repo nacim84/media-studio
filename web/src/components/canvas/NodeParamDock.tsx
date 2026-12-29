@@ -115,7 +115,7 @@ import type {
   ModelModality,
   Stage3DState,
 } from '@shared/types';
-import { ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, buildLocalCodingAgentModels, isCodexMediaModel } from '@shared/local-agent-models';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, buildLocalCodingAgentModels, isCodexMediaModel } from '@shared/local-agent-models';
 import { api } from '@/api/client';
 import { modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
@@ -1208,17 +1208,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const videoProvider = node.type === 'video'
     ? providers.find(provider => provider.id === (node.data.providerId || currentModel?.providerId)) : undefined;
   const resolved = compatibleVideoModel(models, node.data.model, node.data.providerId);
-  const activeVideoMode =
-    node.type !== 'video'
-      ? undefined
-      : resolveCanvasVideoMode(
-          canvas,
-          node,
-          videoMediaInputs.imageCount > 0,
-          resolved,
-          videoMediaInputs.videoCount > 0,
-          completeCatalog ? models : undefined,
-        );
+  const activeVideoMode = node.type !== 'video' ? undefined : resolveCanvasVideoMode(
+    canvas, node, videoMediaInputs.imageCount > 0, resolved, videoMediaInputs.videoCount > 0, completeCatalog ? models : undefined,
+  );
+  const savedMotion = modelId === ASTRA_SCENE_MODEL_ID && activeVideoMode === 'image-to-video';
   const arkMode = videoProvider?.kind === 'openai-compatible' && modelId &&
     isArkVideoModel(videoProvider.id, videoProvider.baseUrl ?? '', currentModel?.id ?? modelId)
     ? activeVideoMode : undefined;
@@ -1248,7 +1241,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     const { imageCount, videoCount, audioCount } = videoMediaInputs;
     const compatibleModels = filteredModels.filter((model) => {
       const plan = resolveVideoModelSelectionPlan({ model, currentMode: activeVideoMode, media: videoMediaInputs, isZh });
-      const blockedReason = model.id === ASTRA_SCENE_MODEL_ID && imageCount + videoCount + audioCount > 0
+      const blockedReason = model.id === ASTRA_SCENE_MODEL_ID && (imageCount > 1 || videoCount + audioCount > 0)
         ? translations.astraScene.removeMedia
         : model.id === CODEX_VIDEO_MODEL_ID && (imageCount + videoCount > 1 || audioCount > 0)
           ? translations.codexVideo.singleInput : undefined;
@@ -3028,7 +3021,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
             )}
           </div>
 
-          {!sync && <div className="otv-dock-mini-tools">
+          {!sync && !savedMotion && <div className="otv-dock-mini-tools">
             <div className="otv-popover-anchor">
               <Button
                 ref={triggerRefHandlers['at-ref']}
@@ -3235,7 +3228,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
           </div>}
         </div>
 
-        {!sync && <div
+        {savedMotion ? <p className="otv-dock-prompt-area">{translations.astraScene.savedMotion}</p> : !sync && <div
           data-run-input={input.active === 'prompt' ? 'prompt' : undefined}
           className={cn('otv-dock-prompt-area otv-dock-prompt-stage', promptExpanded && 'is-expanded')}
           style={{ position: 'relative' }}
@@ -3258,7 +3251,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 setOpenPop(null);
               }
             }}
-            placeholder={
+            placeholder={modelId === ASTRA_IMAGE_MODEL_ID ? translations.astraScene.preview :
               node.type === 'text'
                 ? isZh
                   ? '描述你想要的故事、场景或角色设定。例如：一个来自未来的机器人，在城市屋顶看日落…'
@@ -3299,7 +3292,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
           </div>
         </div>}
 
-        {!sync && showNegative && (
+        {!sync && !savedMotion && showNegative && (
           <input
             type="text"
             className="otv-input"
@@ -3888,7 +3881,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
           </div>
 
           <div className="otv-dock-footer-actions">
-            {!sync && <>{preOptimizePrompt !== null && (
+            {!sync && !savedMotion && <>{preOptimizePrompt !== null && (
               <Button
                 type="button"
                 variant="plain"

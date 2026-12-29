@@ -130,7 +130,7 @@ export const en = {
   codexImage: { unavailable: 'Codex Image is unavailable on this OpenTV host.', textOnly: 'Codex Image only supports Text to Image.' },
   otherVideoModels: 'Other models',
   codexVideo: { unavailable: 'Codex Video is unavailable on this OpenTV host.', inputMode: 'Choose First Frame or Video Edit for Codex Video.', silent: 'Codex Video exports silent clips. Turn off audio generation.', singleInput: 'Keep one image or video input and remove any audio inputs to use Codex Video.' },
-  astraScene: { unavailable: 'The isolated Blender worker is unavailable.', inputMode: 'Choose Text to Video for Astra / Blender.', silent: 'Turn off audio generation for Astra / Blender.', spec: 'Astra / Blender takes text only and renders one 5-second silent clip at 360p, 16:9.', removeMedia: 'Remove media inputs to use Astra / Blender. Text connections are supported.' },
+  astraScene: { unavailable: 'The isolated Blender worker is unavailable.', textOnly: 'Choose Text to Image for an Astra Blender preview.', inputMode: 'Choose Text to Video or First Frame with an Astra Blender PNG.', silent: 'Turn off audio generation for Astra / Blender.', preview: 'Describe the scene and motion. The PNG will store the 3D scene for animation.', savedMotion: 'Use the original PNG from Astra Blender Image. Blender renders its saved motion without another Astra call.', removeMedia: 'Keep one original Astra Blender PNG as the first frame, or remove all media to start from text.' },
   exportTask: enExportTask, editorSave: enEditorSave, stageActors: enStageActors,
   editorCaptions: { applyAll: 'Apply to all subtitles', burnHint: 'Burn subtitles into MP4 and save a separate .srt' },
   agentStatus: {

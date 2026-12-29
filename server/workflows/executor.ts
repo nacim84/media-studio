@@ -8,7 +8,6 @@ import { imageInputSnapshot, sameImageInputs } from '../../shared/rejected-image
 import type { ReferenceReview } from '../../shared/video-references.ts';
 import { workflowLevels, referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { usesRunway } from '../../shared/runway.ts';
-import { imageAspectRatio } from '../../shared/image-ratios.ts';
 import { imageOrigin, plannedInputPaths, resolveEditInputs, type ImageEditInputs } from './image-inputs.ts';
 import { toAssetRef } from '../projects/asset-paths.ts';
 import { GenerationTrace, generationStep } from '../generation-tracking.ts';
@@ -36,7 +35,8 @@ import { MediaNodeBusyError, MissingProviderCredentialsError, pendingVideoStopsQ
 import { videoConfirmation, deliveryOrder, editReplacement, isVideoEditOrder, outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
 import { consumedMediaItems } from './consumed-media.ts';
 import { canSkipWork, isImageLimit, withoutBlockedBranches } from './blocked-branches.ts';
-import { executionVideoSpec, bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
+import { ASTRA_SCENE_MODEL_ID } from '../../shared/local-agent-models.ts';
+import { executionImageRatio, executionVideoSpec, bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
 export type { GeneratedMediaOutput, NodeModelValidationContext } from './execution-provider.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
@@ -1655,17 +1655,17 @@ export class WorkflowExecutor {
         ...upstream.editInputs,
         consistencyImagePaths,
         missingImageInput: upstream.missingImageInput,
-        aspectRatio: imageAspectRatio(node.data.aspectRatio, project.aspectRatio),
+        aspectRatio: executionImageRatio(node.data, project.aspectRatio),
       };
     }
     if (node.type === 'video') {
-      const isTextToVideo = videoMode === 'text-to-video';
       const isLipsync = videoMode === 'lipsync';
       const isUpscale = videoMode === 'upscale';
       const isExtend = videoMode === 'video-extend';
       const usesVideoInput =
         isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
-      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths;
+      const referenceImages = videoMode === 'text-to-video' || isLipsync || isUpscale || isExtend ? []
+        : node.data.model?.trim() === ASTRA_SCENE_MODEL_ID ? upstream.referenceImagePaths.filter(ref => ref !== firstFramePath) : upstream.referenceImagePaths;
       const video = usesVideoInput ? upstream.videoClipPaths[0]?.path : undefined;
       const references = videoMode === 'reference-to-video' ? {
         videos: upstream.videoClipPaths.map(clip => clip.path), audio: upstream.audioTracks.map(track => track.path),
