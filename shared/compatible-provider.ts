@@ -3,6 +3,8 @@ import { isSyncHost, syncEndpoint } from './sync-lipsync.ts';
 import { agnesApiBase, compatibleApiBase, referenceBase, referenceProtocol } from './video-references.ts';
 import type { CompatibleProtocol, ModelDescriptor, ModelModality, ProviderConfig } from './types.ts';
 
+export const localPiper = { id: 'local:piper', baseUrl: 'http://opentv-piper:8000/v1', voice: 'siwis', maxTextLength: 320 } as const;
+
 export const KEY_REQUIRED_PRESETS = new Set(['openrouter', 'openai', 'gemini', 'deepseek', 'new-api', 'volcengine-ark']);
 
 // Older hand-written entries predate compatible metadata. All other stored

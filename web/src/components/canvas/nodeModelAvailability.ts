@@ -23,7 +23,7 @@ import {
   reconcileNodeParamsForModel,
 } from '../../../../shared/model-capabilities.ts';
 import {
-  isCodexMediaModel,
+  isCanvasOnlyModel,
   isLocalCodingAgentIdSupportedForNodeText,
   isLocalCodingAgentModel,
   parseLocalCodingAgentId,
@@ -41,7 +41,7 @@ import type {
 } from '../../../../shared/types.ts';
 import type { ExpectedVideoSpecs, VideoSpec } from '../../../../shared/workflow-scope.ts';
 import { nodeModelId } from '../../platform/models.ts';
-import { codexMediaAvailability, resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
+import { canvasOnlyAvailability, resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 export { resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 
 export type NodeModelUnavailableKind =
@@ -458,7 +458,7 @@ export function resolveMappedOpenDesignModel(params: {
   accountStatus: AccountStatus | null | undefined;
 }): ModelDescriptor | undefined {
   const { node, nodeModality, modelId, currentModel, odModelsForModality, providers, accountStatus } = params;
-  if (!accountStatus?.signedIn || !modelId || isCodexMediaModel(modelId) || nodeModality === 'text') return undefined;
+  if (!accountStatus?.signedIn || !modelId || isCanvasOnlyModel(modelId) || nodeModality === 'text') return undefined;
   if (!providers.some((p) => p.kind === 'opendesign-account' && p.enabled)) return undefined;
   const atlasHasApiKey = providers.some((p) => p.kind === 'atlascloud' && p.enabled && p.hasApiKey);
   if (atlasHasApiKey) return undefined;
@@ -532,8 +532,8 @@ export function evaluateNodeModelAvailability(
     return { ready: true, catalogState };
   }
 
-  if (modelId && isCodexMediaModel(modelId)) {
-    return codexMediaAvailability(input, catalogState);
+  if (modelId && isCanvasOnlyModel(modelId)) {
+    return canvasOnlyAvailability(input, catalogState);
   }
   const channel = providers.find((item) => item.id === node.data.providerId);
   if (node.type === 'image' && currentModel?.providerKind === 'openai-compatible' && isModelAvailable(currentModel)) {

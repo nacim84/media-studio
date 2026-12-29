@@ -1,4 +1,4 @@
-import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, isCodexMediaModel } from './local-agent-models.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, isCanvasOnlyModel } from './local-agent-models.ts';
 import { videoUpscaleProtocol } from './video-upscale.ts';
 import { runwayModelId } from './runway-id.ts';
 import { agnesVideoResolutions, requiresCompatibleKey } from './compatible-provider.ts';
@@ -13,7 +13,7 @@ export { getSpeechVoices, resolveSpeechVoice, speechVoiceState, speechVoiceLabel
 const DEFAULT_VIDEO_DURATIONS = [4, 5, 8, 10];
 const DEFAULT_VIDEO_RESOLUTIONS = ['480p', '720p', '1080p'];
 const DEFAULT_IMAGE_RESOLUTIONS = ['1K', '2K', '4K'];
-export const NODE_RESOLUTIONS = ['480p', '720p', '1080p', '1k', '1.5k', '2k', '3k', '4k', '1K', '1.5K', '2K', '3K', '4K'] as const;
+export const NODE_RESOLUTIONS = ['360p', '480p', '720p', '1080p', '1k', '1.5k', '2k', '3k', '4k', '1K', '1.5K', '2K', '3K', '4K'] as const;
 const DEFAULT_ASPECT_RATIOS: AspectRatio[] = ['auto', '9:16', '16:9', '1:1'];
 const COMMON_ASPECT_ORDER = ['auto', '9:16', '16:9', '1:1', '3:4', '4:3', '2:3', '3:2', '4:5', '5:4', '21:9', '9:21'];
 
@@ -40,10 +40,10 @@ export function isVideoResolution(res?: string): boolean {
   return Boolean(res && /^\d+p$/i.test(res.trim()));
 }
 
-export function normalizeImageResolution(res?: string): string | undefined {
+export function normalizeImageResolution(res?: string, modelId?: string): string | undefined {
   if (!res) return undefined;
   const trimmed = res.trim();
-  if (!trimmed || isVideoResolution(trimmed)) return undefined;
+  if (!trimmed || (modelId !== ASTRA_IMAGE_MODEL_ID && isVideoResolution(trimmed))) return undefined;
   const match = /^(\d+(?:\.\d+)?)k$/i.exec(trimmed);
   if (match) return `${match[1]}K`;
   return trimmed;
@@ -236,7 +236,7 @@ export function reconcileNodeParamsForModel(
     if (caps?.omitSizeOnAuto && effectiveRatio === 'auto') return patch;
     const { profiles, defaultProfile } = getActiveImageProfiles(model, current.mode);
     const allowedRes = getAllowedResolutions('image', model, effectiveRatio, current.mode);
-    const normalizedCurrent = normalizeImageResolution(current.resolution);
+    const normalizedCurrent = normalizeImageResolution(current.resolution, model?.id);
     const matchedRes = findResolutionMatch(allowedRes, normalizedCurrent);
 
     if (matchedRes) {
@@ -1055,7 +1055,7 @@ export function selectMediaModel(
   const normalizedMode = (mode ?? '').trim().toLowerCase();
   const runway = modality === 'image' && normalizedMode === 'upscale' &&
     providers.some(p => p.kind === 'runway' && p.enabled && (p.hasApiKey || p.apiKey?.trim()));
-  const allModalityModels = models.filter(m => m.modality === modality && !isCodexMediaModel(m.id) && (videoUpscaleProtocol(m.id)
+  const allModalityModels = models.filter(m => m.modality === modality && !isCanvasOnlyModel(m.id) && (videoUpscaleProtocol(m.id)
     ? normalizedMode === 'upscale' : m.providerKind !== 'runway' || runway));
   const availablePool = allModalityModels.filter(isModelAvailable);
   const upscale = runway && !atlasHasKey && availablePool.find(m => m.id === runwayModelId && m.providerKind === 'runway');

@@ -1,11 +1,10 @@
-import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_SPEC, CODEX_VIDEO_MODEL_ID } from './local-agent-models.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, astraSpec, CODEX_VIDEO_MODEL_ID } from './local-agent-models.ts';
 import type { NormalizedVideoMode, ResolvedNodeValidationInput } from './node-validation.ts';
 
 function invalidSceneSpec(input: ResolvedNodeValidationInput) {
   const { data } = input.node;
   return input.directVideoCount || input.directAudioCount || input.hasExtraReference || (data.batchCount ?? 1) !== 1 ||
-    (data.resolution ?? ASTRA_SCENE_SPEC.resolution).toLowerCase() !== ASTRA_SCENE_SPEC.resolution ||
-    (data.aspectRatio ?? ASTRA_SCENE_SPEC.aspectRatio) !== ASTRA_SCENE_SPEC.aspectRatio;
+    !astraSpec(data.aspectRatio, data.resolution, input.node.type === 'video' ? data.durationSec : undefined);
 }
 
 export function codexImageInputIssue(input: ResolvedNodeValidationInput, mode: string) {
@@ -23,7 +22,7 @@ export function codexVideoInputIssue(input: ResolvedNodeValidationInput, mode: N
   const sceneInput = mode === 'text-to-video' ? input.directImageCount === 0
     : mode === 'image-to-video' && input.directImageCount === 1 && input.hasDirectFirstFrame;
   if (model === ASTRA_SCENE_MODEL_ID && (!sceneInput || data.generateAudio || input.hasDirectLastFrame ||
-    invalidSceneSpec(input) || (data.durationSec ?? ASTRA_SCENE_SPEC.duration) !== ASTRA_SCENE_SPEC.duration)) {
+    invalidSceneSpec(input))) {
     return 'video_astra_scene_input';
   }
   return undefined;

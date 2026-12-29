@@ -346,13 +346,15 @@ export function isSkillCatalogTime(value: unknown): value is string {
 // A client with a slow clock must still be able to read its own bundle offline.
 export const SKILL_CATALOG_CLOCK_SKEW_MS = 5 * 60_000;
 
-// The first-party adaptation playbook ships with agents and backs a static MCP resource outside the marketplace.
+// These playbooks ship with agents and back static MCP resources outside the marketplace.
 export const ADAPTATION_GUIDE = { id: 'opentv-drama-adaptation', resourceSlug: 'drama-adaptation' } as const;
-export const BUNDLED_ONLY_SKILLS: readonly string[] = [ADAPTATION_GUIDE.id];
+export const ASTRA_GUIDE = { id: 'opentv-astra-studio', resourceSlug: 'astra-studio' } as const;
+const bundledGuides = [ADAPTATION_GUIDE, ASTRA_GUIDE];
+export const BUNDLED_ONLY_SKILLS: readonly string[] = bundledGuides.map(guide => guide.id);
 
 // MCP accepts both the catalog ID and resource slug when resolving a guide.
 export function isBundledOnlySkillKey(key: string) {
-  return BUNDLED_ONLY_SKILLS.includes(key) || key === ADAPTATION_GUIDE.resourceSlug;
+  return bundledGuides.some(guide => key === guide.id || key === guide.resourceSlug);
 }
 
 export function bundledSkillIds(catalog: SkillCatalogManifest) {

@@ -1,4 +1,4 @@
-import { isCodexMediaModel } from './local-agent-models.ts';
+import { isCanvasOnlyModel } from './local-agent-models.ts';
 import { compatibleMediaFallback, requiresCompatibleKey } from './compatible-provider.ts';
 import {
   canonicalizeVideoMode,
@@ -66,7 +66,7 @@ export function isLocalModelId(modelId: string): boolean {
 
 function isNonAccountModelId(modelId: string): boolean {
   const trimmed = modelId.trim();
-  return isCodexMediaModel(trimmed) || isLocalModelId(trimmed) || /^(?:fal:|wavespeed:|imagineart:)/i.test(trimmed);
+  return isCanvasOnlyModel(trimmed) || isLocalModelId(trimmed) || /^(?:fal:|wavespeed:|imagineart:)/i.test(trimmed);
 }
 
 // Plain text and manually authored shots don't need inference. Leave other providers' pins alone.

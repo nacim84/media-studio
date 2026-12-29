@@ -1,6 +1,6 @@
-import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, codexMediaProvider, CODEX_VIDEO_MODES } from '../../../../shared/local-agent-models.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, codexMediaProvider, CODEX_VIDEO_MODES, LOCAL_SFX_MODEL_ID, LOCAL_SFX_PROVIDER_ID } from '../../../../shared/local-agent-models.ts';
 import { isModelAvailable } from '../../../../shared/model-capabilities.ts';
-import { normalizeImageMode, resolveCanvasVideoMode, validateCanvasNodeInputs } from '../../../../shared/node-validation.ts';
+import { normalizeAudioMode, normalizeImageMode, resolveCanvasVideoMode, validateCanvasNodeInputs } from '../../../../shared/node-validation.ts';
 import type { ModelCatalogWarning, ModelModality } from '../../../../shared/types.ts';
 import { getTranslations } from '../../i18n/index.ts';
 import type { EvaluateNodeModelAvailabilityInput, NodeModelAvailability } from './nodeModelAvailability.ts';
@@ -70,7 +70,16 @@ function codexVideoAvailability(
   return { ready: true, catalogState: 'ready' };
 }
 
-export function codexMediaAvailability(input: EvaluateNodeModelAvailabilityInput, catalogState: CatalogAvailabilityState) {
+export function canvasOnlyAvailability(input: EvaluateNodeModelAvailabilityInput, catalogState: CatalogAvailabilityState): NodeModelAvailability {
+  if (input.modelId === LOCAL_SFX_MODEL_ID) {
+    const { currentModel, node } = input;
+    if (node.type !== 'audio' || currentModel?.providerId !== LOCAL_SFX_PROVIDER_ID || !isModelAvailable(currentModel) ||
+        (node.data.mode && normalizeAudioMode(node.data.mode) !== 'text-to-sfx') ||
+        (node.data.audioTrackKind && node.data.audioTrackKind !== 'sfx')) {
+      return { ready: false, catalogState, kind: 'model_disabled', reason: getTranslations(input.locale ?? 'en-US').localSfx.unavailable };
+    }
+    return { ready: true, catalogState: 'ready' };
+  }
   return input.nodeModality === 'image' ? codexImageAvailability(input, catalogState)
     : codexVideoAvailability(input, catalogState);
 }

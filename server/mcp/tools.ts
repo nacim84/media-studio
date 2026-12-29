@@ -8,7 +8,7 @@ import { GenerationTrace } from '../generation-tracking.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdtemp, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
@@ -16,7 +16,8 @@ import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
 import { rankAgentModels } from '../agents/model-catalog.ts';
 import { canvasWrites, type TurnGuard } from '../agents/turn-guard.ts';
 import { healthVersion } from '../diagnostics.ts';
-import { REPO_ROOT, skillResourcesRoot } from '../paths.ts';
+import { REPO_ROOT } from '../paths.ts';
+import { readSkillMarkdown } from '../skills/bundled.ts';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import * as z from 'zod';
@@ -46,7 +47,7 @@ import {
   extractShotAssets,
   ffmpegMedia,
   probeRemakeInput,
-  trimRemakeSource,
+  trimRemakeSource, type StitchAudioInput,
 } from '../media/ffmpeg.ts';
 import { downloadVideo } from '../remake/url-ingest.ts';
 import type { AdaptService } from '../remake/adapt.ts';
@@ -89,7 +90,7 @@ import {
   reconcileAudioNodeModelUpdate,
 } from '../projects/account-models.ts';
 import { TemplateStore } from '../projects/templates.ts';
-import { ADAPTATION_GUIDE, buildSkillResourceUri, isBundledOnlySkillKey } from '../../shared/skill-catalog.ts';
+import { ADAPTATION_GUIDE, ASTRA_GUIDE, buildSkillResourceUri, isBundledOnlySkillKey } from '../../shared/skill-catalog.ts';
 import { getSkillStore, SkillStore } from '../skills/store.ts';
 import { cancelLocalH3, getLocalH3LaunchStatus, startLocalH3 } from '../providers/h3-install.ts';
 import { runLocalH3Doctor } from '../providers/local-video.ts';
@@ -144,7 +145,7 @@ export function mcpServerInfo() {
 }
 
 export const OPENTV_MCP_INSTRUCTIONS =
-  `${BRAND.displayName} Headless MCP server for local-first AI short dramas, motion comics, reference-drama adaptation, and infinite-canvas video workflows. Before using tools, read the most relevant skill resource first (usually opentv://skills/director, opentv://skills/short-drama, opentv://skills/drama-adaptation, opentv://skills/comic-drama, or opentv://skills/sculta-3d); use the skill as the workflow and safety guide, and do not read every skill unless needed. Then call opentv_doctor to inspect local readiness, read opentv://skills/director for canvas orchestration or opentv://skills/drama-adaptation when breaking down a reference video/URL for adaptation, use opentv_adapt_analyze / opentv_adapt_list_sources / opentv_adapt_get_source / opentv_adapt_draft_script / opentv_adapt_build_workflow for reusable 1-to-N short-drama adaptation shared with the /remake UI, import local files in one step with opentv_import_asset, track jobs with opentv_get_job/opentv_list_jobs, and verify outputs with opentv_inspect_media.`;
+  `${BRAND.displayName} Headless MCP server for local-first AI short dramas, motion comics, reference-drama adaptation, and infinite-canvas video workflows. Before using tools, read the most relevant skill resource first (opentv://skills/astra-studio for Astra/Blender previews, animation or resuming a render; otherwise opentv://skills/director, opentv://skills/short-drama, opentv://skills/drama-adaptation, opentv://skills/comic-drama, or opentv://skills/sculta-3d); use the skill as the workflow and safety guide, and do not read every skill unless needed. Then call opentv_doctor to inspect local readiness, read opentv://skills/director for canvas orchestration or opentv://skills/drama-adaptation when breaking down a reference video/URL for adaptation, use opentv_adapt_analyze / opentv_adapt_list_sources / opentv_adapt_get_source / opentv_adapt_draft_script / opentv_adapt_build_workflow for reusable 1-to-N short-drama adaptation shared with the /remake UI, import local files in one step with opentv_import_asset, track jobs with opentv_get_job/opentv_list_jobs, and verify outputs with opentv_inspect_media.`;
 
 export function mcpClientApp(name: unknown): string {
   if (typeof name !== 'string' || !name.trim()) return 'none';
@@ -243,7 +244,8 @@ export function createDefaultMcpDeps(options: {
   tracker?: OpenTvTracker;
   transport?: 'http' | 'stdio';
 } = {}): McpDeps {
-  const providers = options.configPath ? new ProviderService(options.configPath) : getProviderService();
+  const codexEnv = options.transport === 'stdio' && options.env?.OPENTV_ASTRA_SCENE_QUEUE ? options.env : undefined;
+  const providers = options.configPath || codexEnv ? new ProviderService(options.configPath, undefined, codexEnv) : getProviderService();
   const projectStore = new ProjectStore(options.projectsRoot, { settingsLocale: async () => (await providers.getUserSettings()).locale }, options.env);
   const executor = new WorkflowExecutor(projectStore, createWorkflowProviderAdapter(providers), {}, options.tracker);
   const templateStore = new TemplateStore(options.templatesPath);
@@ -367,14 +369,6 @@ export function resolveDefaultDimensions(aspectRatio: AspectRatio | undefined): 
   }
 }
 
-async function readSkillMarkdown(skillSlug: string): Promise<string> {
-  const skillPath = path.join(skillResourcesRoot(), 'skills', skillSlug, 'SKILL.md');
-  if (!existsSync(skillPath)) {
-    throw new Error(`Skill file not found: ${skillPath}`);
-  }
-  return readFile(skillPath, 'utf8');
-}
-
 export const OPENTV_MCP_RESOURCES: McpResourceDefinition[] = [
   {
     uri: 'opentv://skills/director',
@@ -407,6 +401,14 @@ export const OPENTV_MCP_RESOURCES: McpResourceDefinition[] = [
     description: 'How to model parametric 3D scenes & props with Sculta-Pipe and wire multi-view renders into HappyWan/Magi2/H3 workflows.',
     mimeType: 'text/markdown',
     read: () => readSkillMarkdown('opentv-3d-sculta'),
+  },
+  {
+    uri: buildSkillResourceUri(ASTRA_GUIDE.resourceSlug),
+    name: ASTRA_GUIDE.id,
+    title: `${BRAND.displayName} Astra Studio`,
+    description: 'Plan 3D shots, review Astra PNGs, animate approved takes in Blender, resume failed shots and mix local audio with FFmpeg.',
+    mimeType: 'text/markdown',
+    read: () => readSkillMarkdown(ASTRA_GUIDE.id),
   },
   {
     uri: buildSkillResourceUri(ADAPTATION_GUIDE.resourceSlug),
@@ -2779,6 +2781,8 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
         )
         .optional(),
       keepClipAudio: z.boolean().optional(),
+      burnSubtitles: z.boolean().optional().describe('Render supplied subtitles into the picture instead of a selectable track.'),
+      protectVoiceover: z.boolean().optional().describe('Reject export if any track marked voiceover cannot play in full at its startSec.'),
     },
     handler: async (args, deps) => {
       const project = await deps.projectStore.getProject(String(args.projectId));
@@ -2794,18 +2798,9 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
       );
       const resolvedAudio = args.audioPaths
         ? await Promise.all(
-            (args.audioPaths as Array<{
-              path: string;
-              role?: 'voiceover' | 'bgm' | 'sfx';
-              startSec?: number;
-              volume?: number;
-              loop?: boolean;
-            }>).map(async (track) => ({
+            (args.audioPaths as StitchAudioInput[]).map(async (track) => ({
               ...track,
-              path: await deps.projectStore.resolveAssetAbsolutePath(
-                project.id,
-                track.path,
-              ),
+              path: await deps.projectStore.resolveAssetAbsolutePath(project.id, track.path),
             })),
           )
         : [];
@@ -2855,6 +2850,8 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
           subtitlesSrt: args.subtitlesSrt,
           subtitles: args.subtitles,
           keepClipAudio: args.keepClipAudio ?? true,
+          burnSubtitles: args.burnSubtitles,
+          protectVoiceover: args.protectVoiceover,
         });
         deps.signal?.throwIfAborted();
 
@@ -3869,7 +3866,7 @@ export function createOpenTvMcpServer(deps: McpDeps, beforeTool?: () => Promise<
     }),
     {
       title: `${BRAND.displayName} Skill Playbooks`,
-      description: `Dynamic ${BRAND.displayName} skill playbooks (SKILL.md) enabled in the Skill Marketplace.`,
+      description: `Bundled ${BRAND.displayName} guides and enabled Skill Marketplace playbooks (SKILL.md).`,
       mimeType: 'text/markdown',
     },
     async (uri) => {

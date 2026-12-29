@@ -1,6 +1,7 @@
 import { atlasUpscaler } from './atlas-upscaler.ts';
 import { compatibleVideoResolution } from './compatible-provider.ts';
 import { imageAspectRatio } from './image-ratios.ts';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_SPEC } from './local-agent-models.ts';
 import { compatibleVideoModel } from './media-model.ts';
 import { getOrderedIncomingEntries } from './media-refs.ts';
 import {
@@ -161,7 +162,7 @@ export function resolveEffectiveNodeSpecs(
         node.data.aspectRatio,
         allowedRatios,
         rawDefRatio,
-        projectAspectRatio,
+        model?.id === ASTRA_IMAGE_MODEL_ID ? ASTRA_SCENE_SPEC.aspectRatio : projectAspectRatio,
         preserveInvalidSaved,
       );
     }
@@ -177,7 +178,7 @@ export function resolveEffectiveNodeSpecs(
     const allowedRes = getAllowedResolutions('image', model, aspectRatio, mode);
     let resolution: string | undefined;
     if (node.data.resolution !== undefined) {
-      const matched = findResolutionMatch(allowedRes, normalizeImageResolution(node.data.resolution));
+      const matched = findResolutionMatch(allowedRes, normalizeImageResolution(node.data.resolution, model?.id));
       if (matched) resolution = matched;
       else if (!model || preserveInvalidSaved) resolution = node.data.resolution;
     }
@@ -225,7 +226,7 @@ export function resolveEffectiveNodeSpecs(
       node.data.aspectRatio,
       allowedRatios,
       caps?.defaultAspectRatio,
-      projectAspectRatio,
+      model?.id === ASTRA_SCENE_MODEL_ID ? ASTRA_SCENE_SPEC.aspectRatio : projectAspectRatio,
       preserveInvalidSaved,
     );
 
@@ -246,7 +247,8 @@ export function resolveEffectiveNodeSpecs(
       else if (!model || preserveInvalidSaved) resolution = node.data.resolution;
     }
     if (resolution === undefined) {
-      const compatRes = model?.providerKind === 'openai-compatible' ? compatibleVideoResolution(model) : undefined;
+      const compatRes = model?.id === ASTRA_SCENE_MODEL_ID ? ASTRA_SCENE_SPEC.resolution
+        : model?.providerKind === 'openai-compatible' ? compatibleVideoResolution(model) : undefined;
       resolution =
         compatRes ??
         (allowedRes.length ? findResolutionMatch(allowedRes, '720p') : '720p') ??

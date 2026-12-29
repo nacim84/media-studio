@@ -1,4 +1,4 @@
-import { codexMediaProvider, isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
+import { codexMediaProvider, isLocalCodingAgentModel, LOCAL_SFX_MODEL_ID } from '../../../shared/local-agent-models.ts';
 import { magnificVideo } from '../../../shared/video-upscale.ts';
 import type { AccountStatus, CanvasNode, ModelDescriptor, ProviderConfig } from '../../../shared/types.ts';
 import { compatibleVideoProtocol, permitsOpenAIVideo, isArkProvider, isManualCompatibleModel, missingArkKey, requiresCompatibleKey } from '../../../shared/compatible-provider.ts';
@@ -19,6 +19,7 @@ export function isOpenDesignAccountEnabled(
 }
 
 export function isLocalOnlyNode(node: CanvasNode): boolean {
+  if (node.type === 'audio' && node.data.model?.trim() === LOCAL_SFX_MODEL_ID) return true;
   if (LOCAL_ONLY_NODE_TYPES.has(node.type) || codexMediaProvider(node.data.model?.trim() ?? '', node.type)) return true;
   if (
     node.type === 'text' &&

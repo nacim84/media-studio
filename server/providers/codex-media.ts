@@ -5,7 +5,7 @@ import { parse as parseToml } from 'smol-toml';
 import {
   CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID,
   CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS, CODEX_VIDEO_MODES, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, ASTRA_SCENE_SPEC,
-  ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID,
+  ASTRA_DURATIONS, ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID, ASTRA_RESOLUTIONS,
 } from '../../shared/local-agent-models.ts';
 import { normalizeImageMode, normalizeVideoMode } from '../../shared/node-validation.ts';
 import type { ModelDescriptor, ModelModality, ProviderConfig } from '../../shared/types.ts';
@@ -65,9 +65,17 @@ const astraModel = {
   },
 } satisfies ModelDescriptor;
 
-async function astraWorkerReason(queue?: string, preview = false) {
-  return await (await import('./astra-scene.ts')).astraWorkerAvailable(queue, preview)
-    ? undefined : 'Start the isolated Astra Blender render worker on the OpenTV host.';
+async function astraCatalogModel(model: ModelDescriptor, queue?: string): Promise<ModelDescriptor> {
+  const version = await (await import('./astra-scene.ts')).astraWorkerVersion(queue, model.id === ASTRA_IMAGE_MODEL_ID);
+  if (!version) {
+    const reason = 'Start the isolated Astra Blender render worker on the OpenTV host.';
+    return { ...model, available: false, disabledReason: reason, unavailableReason: reason };
+  }
+  if (version === 1) return { ...model, available: true };
+  return { ...model, available: true, capabilities: {
+    ...model.capabilities, resolutions: ASTRA_RESOLUTIONS, aspectRatios: Object.keys(CODEX_VIDEO_DIMENSIONS),
+    ...(model.modality === 'video' && { durations: ASTRA_DURATIONS }),
+  } };
 }
 
 async function authStoreArg(home: string) {
@@ -123,8 +131,8 @@ export async function listCodexMedia(base: NodeJS.ProcessEnv, opts: { modality?:
   if (!models.length) return [];
   const client = await inspectCodexMedia(base, opts.signal);
   return Promise.all(models.map(async model => {
-    const reason = 'error' in client ? client.error : model.modality === 'video' && !client.ffprobe ? missingVideoTools
-      : model === astraModel || model === previewModel ? await astraWorkerReason(base.OPENTV_ASTRA_SCENE_QUEUE, model === previewModel) : undefined;
+    const reason = 'error' in client ? client.error : model.modality === 'video' && !client.ffprobe ? missingVideoTools : undefined;
+    if (!reason && (model === astraModel || model === previewModel)) return astraCatalogModel(model, base.OPENTV_ASTRA_SCENE_QUEUE);
     return { ...model, ...(reason
       ? { available: false, disabledReason: reason, unavailableReason: reason }
       : { available: true }) };
@@ -158,9 +166,10 @@ export async function resolveCodexMedia(rawId: string, modality: ModelModality, 
   if ('error' in codex) throw new MissingProviderCredentialsError(codex.error);
   if (!image && !codex.ffprobe) throw new MissingProviderCredentialsError(missingVideoTools);
   if (astra || preview) {
-    const reason = await astraWorkerReason(base.OPENTV_ASTRA_SCENE_QUEUE, preview);
-    if (reason) throw new ModelUnavailableError(rawId, reason);
     codex.astraQueue = base.OPENTV_ASTRA_SCENE_QUEUE;
+    const resolved = await astraCatalogModel(model, codex.astraQueue);
+    if (resolved.unavailableReason) throw new ModelUnavailableError(rawId, resolved.unavailableReason);
+    return { model: resolved, provider, codex };
   }
   return { model, provider, codex };
 }

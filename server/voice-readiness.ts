@@ -1,3 +1,4 @@
+import { monoWav } from './media/mono-wav.ts';
 import type { voiceServices } from './voice-services.ts';
 
 export async function voiceReady(endpoint?: string, kind: 'speech' | 'stream' | 'base' = 'base', send: typeof fetch = fetch) {
@@ -39,22 +40,7 @@ export function voiceReadiness(voice: ReturnType<typeof voiceServices>, request:
 
 // Exercise the same audio decoders as /transcribe with generated mono PCM silence.
 function silentWav(durationMs: number) {
-  const sampleRate = 16_000;
-  const byteRate = sampleRate * 2;
-  const bytes = Buffer.alloc(44 + byteRate * durationMs / 1000);
-  bytes.write('RIFF', 0);
-  bytes.writeUInt32LE(bytes.length - 8, 4);
-  bytes.write('WAVEfmt ', 8);
-  bytes.writeUInt32LE(16, 16);
-  bytes.writeUInt16LE(1, 20);
-  bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(sampleRate, 24);
-  bytes.writeUInt32LE(byteRate, 28);
-  bytes.writeUInt16LE(2, 32);
-  bytes.writeUInt16LE(16, 34);
-  bytes.write('data', 36);
-  bytes.writeUInt32LE(bytes.length - 44, 40);
-  return bytes;
+  return monoWav(16_000, 16 * durationMs);
 }
 
 export async function probeVoiceService(endpoint: string, kind: 'sensevoice' | 'whisper', request: typeof fetch, parent?: AbortSignal) {

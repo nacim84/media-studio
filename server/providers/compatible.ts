@@ -1,7 +1,7 @@
 import { runwayUrl } from '../../shared/runway.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
 import { isSyncHost, syncModelRows, syncModels } from './sync-catalog.ts';
-import { readSpeechResponse, validateSpeechInput } from './compatible-speech.ts';
+import { readSpeechResponse, speechFormat, validateSpeechInput } from './compatible-speech.ts';
 import { speechVoiceState } from '../../shared/speech-voices.ts';
 import { acceptedVideo, type VideoLookup, isSubmissionRejected, submitVideoOnce, type VideoSubmissions } from './video-submission.ts';
 import { currentGeneration, generationStep } from '../generation-tracking.ts';
@@ -772,6 +772,7 @@ export async function generateCompatibleSpeech(opts: {
   if (isArkProvider(model.providerId, baseUrl)) {
     throw new Error(`Provider "${model.providerId}" does not support compatible TTS for "${model.id}".`);
   }
+  const format = speechFormat(model, baseUrl, opts.apiKey, opts.responseFormat);
   validateSpeechInput(model, opts.input);
   const { voice, blocked } = speechVoiceState(model, { voiceId: opts.voice });
   if (blocked) throw new Error(`Invalid TTS voice for ${model.id}.`);
@@ -780,7 +781,6 @@ export async function generateCompatibleSpeech(opts: {
   opts.signal?.throwIfAborted();
   const timeout = AbortSignal.timeout(120_000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-  const format = opts.responseFormat?.trim() || 'mp3';
   const res = await compatibleFetch(`${baseUrl}/audio/speech`, {
     method: 'POST',
     headers: compatHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),

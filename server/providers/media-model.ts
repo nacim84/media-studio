@@ -1,3 +1,4 @@
+import { LOCAL_SFX_MODEL_ID } from '../../shared/local-agent-models.ts';
 import { localH3Model } from './local-video-models.ts';
 import { isArkProvider } from '../../shared/compatible-provider.ts';
 import type { MediaRequest } from '../../shared/media-model.ts';
@@ -13,6 +14,7 @@ export { matchMedia, type MediaRequest } from '../../shared/media-model.ts';
 export function mediaRequest(providers: ProviderConfig[], modality: string, model?: string, providerId?: string): MediaRequest | undefined {
   const compatible = (id: string) => isArkProvider(id, '') || providers.some(p => p.kind === 'openai-compatible' && p.id === id);
   const raw = typeof model === 'string' ? model.trim() : '';
+  if (raw === LOCAL_SFX_MODEL_ID) return;
   if (!raw && !(modality === 'audio' && providerId && compatible(providerId))) return;
   // Graph reports also call this classifier with offline provider placeholders.
   // Leave binding validation to the resolver and keep explicit compatible routes.

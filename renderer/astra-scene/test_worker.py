@@ -34,6 +34,37 @@ class PreviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker.read_scene(self.request)
 
+    def test_render_options_are_versioned_and_bounded(self):
+        def read(**options):
+            spec = {'version': 2, 'aspectRatio': '9:16', 'resolution': '720p', 'duration': 10, **options}
+            self.request.write_text(json.dumps({'scene': self.scene, 'render': spec}))
+            return worker.read_scene(self.request)[2]
+
+        self.assertEqual(read(), (720, 1280, 240))
+        self.assertEqual(read(resolution='360p', duration=3), (360, 640, 72))
+        self.assertEqual(read(aspectRatio='1:1'), (720, 720, 240))
+        self.assertEqual(read(aspectRatio='16:9'), (1280, 720, 240))
+        for options in ({'version': 3}, {'duration': 2}, {'duration': 11}, {'duration': 3.5},
+                        {'aspectRatio': '4:3'}, {'resolution': '1080p'}, {'fps': 60}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                read(**options)
+        self.scene['objects'][0]['motion'][1]['at'] = 0.006
+        self.assertEqual(read(), (720, 1280, 240))
+        with self.assertRaises(ValueError):
+            read(duration=3)
+
+    def test_camera_only_motion_must_not_cross_target(self):
+        for obj in self.scene['objects']:
+            obj['motion'] = obj['motion'][:1]
+        camera = self.scene['camera']
+        camera['endPosition'] = [1, -6, 3]
+        self.request.write_text(json.dumps({'scene': self.scene}))
+        self.assertEqual(worker.read_scene(self.request)[2], (640, 360, 120))
+        camera['endPosition'] = [2 * b - a for a, b in zip(camera['position'], camera['target'])]
+        self.request.write_text(json.dumps({'scene': self.scene}))
+        with self.assertRaises(ValueError):
+            worker.read_scene(self.request)
+
     def test_no_extra_options_or_invalid_geometry(self):
         for options in ({'output': 'jpg'}, {'output': 'png', 'frames': 2}):
             self.request.write_text(json.dumps({'scene': self.scene, **options}))

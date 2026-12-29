@@ -2,7 +2,7 @@ import { isSyncHost } from './sync-lipsync.ts';
 import { videoUpscaleCapabilities, videoUpscaleProtocol } from './video-upscale.ts';
 import { referenceProtocol } from './video-references.ts';
 import { arkImageFeatures, relaySizeProfile, standardImageFeatures } from './ark-image.ts';
-import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkProvider, isManualCompatibleModel, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
+import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkProvider, isManualCompatibleModel, localPiper, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode } from './model-capabilities.ts';
 import { customGptSize, relaySizeCapabilities } from './image-ratios.ts';
 import { compatibleProtocols } from './model-types.ts';
@@ -467,7 +467,11 @@ function resolveModel(
       info.protocol = 'openai-speech';
       model.supportedModes = ['text-to-speech'];
       const caps = manual?.capabilities;
-      if (elevenLabsTts) {
+      if (id === localPiper.id) {
+        model.displayName = 'Piper · SIWIS (fr-FR)';
+        model.capabilities = { ...model.capabilities, voices: [localPiper.voice], defaultVoice: localPiper.voice, maxTextLength: localPiper.maxTextLength };
+        if (baseUrl.trim().replace(/\/+$/, '') !== localPiper.baseUrl) declared.available = false;
+      } else if (elevenLabsTts) {
         model.capabilities = { ...model.capabilities, acceptsVoiceId: true, voiceRequired: true };
       } else if (voices && !caps?.voices?.length && !caps?.defaultVoice && !caps?.acceptsVoiceId) {
         model.capabilities = { ...model.capabilities, voices: [...voices], defaultVoice: 'alloy' };

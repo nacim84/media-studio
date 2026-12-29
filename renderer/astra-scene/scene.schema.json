@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "required": ["camera", "sky", "lights", "objects"],
   "properties": {
-    "camera": { "$ref": "#/$defs/camera" },
+    "camera": { "anyOf": [{ "$ref": "#/$defs/camera" }, { "$ref": "#/$defs/movingCamera" }] },
     "sky": { "$ref": "#/$defs/color" },
     "lights": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/light" } },
     "objects": { "type": "array", "minItems": 1, "maxItems": 48, "items": { "$ref": "#/$defs/object" } }
@@ -18,6 +18,13 @@
       "properties": {
         "position": { "$ref": "#/$defs/vector" }, "target": { "$ref": "#/$defs/vector" },
         "lens": { "type": "number", "minimum": 15, "maximum": 120 }
+      }
+    },
+    "movingCamera": {
+      "type": "object", "additionalProperties": false, "required": ["position", "target", "lens", "endPosition"],
+      "properties": {
+        "position": { "$ref": "#/$defs/vector" }, "target": { "$ref": "#/$defs/vector" },
+        "lens": { "type": "number", "minimum": 15, "maximum": 120 }, "endPosition": { "$ref": "#/$defs/vector" }
       }
     },
     "light": {
