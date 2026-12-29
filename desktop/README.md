@@ -344,7 +344,7 @@ The budget script reports JSON in the job log and fails on missing or over-budge
 measurements. The table shows the larger of the production and candidate
 measurements on Linux x64 with desktop recovery, proxy support and native
 translations and crash diagnostics. The build emits UTF-8 directly. The main
-build shortens local identifiers and preserves function
+process and sidecar builds shorten local identifiers and preserve function
 and class names for diagnostics.
 The main startup budget counts the bootstrap, main module, update tracking and
 their static imports. The total includes the lazy YAML parser used to verify

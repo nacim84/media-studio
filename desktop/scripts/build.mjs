@@ -134,6 +134,8 @@ await build({
 // outside the asar so Electron's Node runtime needs no install at first run.
 const { metafile } = await build({
   ...common,
+  minifyIdentifiers: true,
+  keepNames: true,
   metafile: true,
   // The SDK embeds its own dev and internal CDN origins. Replace only those
   // literals in the dependency, keeping the production public CDN untouched.
