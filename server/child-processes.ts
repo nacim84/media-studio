@@ -1,3 +1,4 @@
+import { assertActiveLibrary } from './projects/library-scope.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
@@ -61,6 +62,15 @@ export function stopChild(child: ChildProcess): Promise<void> {
   return stopped;
 }
 
+// A descendant may hold a pipe after its parent exits. Close our ends on
+// cancellation. Wait for the child exit and tree killer, independent of EOF.
+export function stopAndCloseChild(child: ChildProcess) {
+  const stopping = stopChild(child);
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+  return stopping;
+}
+
 export function currentRegistrySignal() {
   return owners.getStore()?.shutdown.signal;
 }
@@ -92,6 +102,7 @@ export const spawnManaged = ((file: string, args: string[] | SpawnOptions = [], 
   const signal = jobSignals.getStore();
   signal?.throwIfAborted();
   const opts = Array.isArray(args) ? options : args;
+  assertActiveLibrary();
   const child = spawn(file, Array.isArray(args) ? args : [], {
     ...opts, windowsHide: opts.windowsHide ?? true, detached: process.platform !== 'win32',
   });
@@ -141,16 +152,17 @@ export async function runCommand(file: string, args: string[], options: CommandO
     if (options.killSignal === 'SIGKILL' && process.platform !== 'win32') signalGroup(child, 'SIGKILL');
     else void stopChild(child);
   }
-  function collect(chunks: Buffer[]) {
+  function collect(chunks: Buffer[], keepOnFailure = false) {
     let size = 0;
     return (chunk: Buffer) => {
-      if (failure) return;
+      if (failure && !keepOnFailure) return;
       size += chunk.length;
       if (size > maxBuffer) stop(new Error('Command output exceeds maximum size'));
       else chunks.push(chunk);
     };
   }
-  child.stdout?.on('data', collect(stdout));
+  // Preserve the bounded transcript for cleanup even if abort wins the race against the pipe.
+  child.stdout?.on('data', collect(stdout, !!options.onStdout));
   child.stderr?.on('data', collect(stderr));
   if (input !== undefined && child.stdin) {
     child.stdin.once('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') stop(error); });

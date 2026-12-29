@@ -1,3 +1,7 @@
+import { getTranslations } from '../../i18n/index';
+import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace';
+import shotNames from '@shared/shot-names.json';
+import { formatProgress, progressKey } from '@/i18n/job-progress';
 import { MediaThumbnail } from '@/components/common/MediaThumbnail';
 import { InlineVideo } from '@/components/common/InlineVideo';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -18,9 +22,9 @@ import Volume2 from 'open-design-ui/icons/volume-up-line';
 import Wand2 from 'open-design-ui/icons/magic-line';
 import { Alert } from 'open-design-ui/alert';
 import { Button } from 'open-design-ui/button';
-import type { AdaptWorkflowResult } from '@shared/remake-types';
-import type { AdaptProductionSettings, CanvasDocument, CanvasNode } from '@shared/types';
-import { audioModeLocked, configureProduction, editedPortraitRisk, readProduction, directVideoLocked, supportsDirectVideo } from '@shared/adapt-production';
+import type { AdaptProductionConfig, AdaptWorkflowResult } from '@shared/remake-types';
+import type { CanvasDocument, CanvasNode, StoryEntity } from '@shared/types';
+import { audioModeLocked, editedPortraitRisk, readProduction, directVideoLocked, supportsDirectVideo } from '@shared/adapt-production';
 import { episodeLimitWarning, planShotTiming } from '@shared/adapt-timing';
 import { sanitizeUserErrorMessage } from '@shared/media-limit';
 import { api, ApiError } from '../../api/client';
@@ -28,20 +32,27 @@ import { checkFrameChoice, frameReason, frameSnapshot, type FrameChoice, type Qu
 import { ProductionAccountError, productionScope } from './production-scope';
 import { remakeApi, remakeErrorMessage } from '../../api/remake';
 import { ElapsedTime, sourceClock } from './ElapsedTime';
-import { currentObservation, reviewNotice, revisionFromIssue, seekFilm, supportsRevision } from './film-review';
-import type { RemakeWorkspaceCopy } from '../../i18n/remake-workspace';
+import { currentObservation, hasRevisionFrame, reviewNotice, revisionFromIssue, seekFilm, shotPolicy, supportsRevision } from './film-review';
 import { useI18n } from '../../store/useI18n';
 import { useAppStore } from '../../store/useAppStore';
-import { isContentSafetyError, isUpstreamIncomplete } from '../../utils/errorDisplay';
+import { isInputImageRejection } from '@shared/content-policy';
+import { inputImageNotice } from '../../i18n/content-policy';
+import { imagineArtFailure, formatUserError, adaptationMediaError, isContentSafetyError, isUpstreamIncomplete } from '../../utils/errorDisplay';
 import { videoOrders } from '../../i18n/video-orders';
 import { ProductionSettings, useProductionModels } from './ProductionSettings';
+import { isActiveCanvasJob, saveStageProductionSettings, type ImageModelChoice, type StageFieldVersions, type StageSettingsUpdateMeta } from './stage-settings-sync';
+import { usePendingStageImageSync } from './usePendingStageImageSync';
 import { isNodeDone, nodePrimaryAssetUrl, ShotOrderChoice, shotRecoveries, switchedOrderError, switchedShotOrder, type ShotRecovery } from './ShotOrderChoice';
 
 interface AdaptProductionStageProps {
   analysisId?: string;
   workflow: AdaptWorkflowResult;
   liveCast?: boolean;
-  onSettings: (next: AdaptProductionSettings) => void;
+  pendingImageChoice?: ImageModelChoice | null;
+  getImageVersion?: () => number;
+  getSettingsVersions?: () => StageFieldVersions;
+  draftSyncError?: string | null; retryingDraftSync?: boolean; onRetryDraftSync?: () => void;
+  onSettings: (next: AdaptProductionConfig, source?: 'init' | 'user' | 'sync', meta?: StageSettingsUpdateMeta) => void;
   copiedBrief: boolean;
   onOpenCanvas: () => void;
   onOpenStoryboard: () => void;
@@ -52,14 +63,16 @@ interface AdaptProductionStageProps {
 }
 
 const isNodeContentSafety = (text: string) => isContentSafetyError(text) || /safety|风控|违规/i.test(text);
-
-function needsRevision(node?: CanvasNode) {
-  return node?.data.status === 'error' && isNodeContentSafety(node.data.errorMessage || '');
-}
-
-function humanizeNodeError(copy: RemakeWorkspaceCopy, zh: boolean, raw?: string): string {
+export function humanizeNodeError(raw?: string): string {
+  const locale = useAppStore.getState().locale;
+  const { remakeWorkspace: copy } = getTranslations(locale);
+  const zh = locale.startsWith('zh');
   if (!raw) return copy.thisShotDidNotGenerateRetry;
-  const sanitized = sanitizeUserErrorMessage(raw, zh);
+  if (imagineArtFailure(raw)) return formatUserError(raw, useAppStore.getState().locale);
+  if (isInputImageRejection(raw)) return inputImageNotice[useAppStore.getState().locale];
+  const mediaError = adaptationMediaError(raw, useAppStore.getState().locale);
+  if (mediaError) return mediaError;
+  const sanitized = sanitizeUserErrorMessage(raw, true);
   if (sanitized && sanitized !== raw) return sanitized;
   const lower = raw.toLowerCase();
   if (lower.includes('video submission and charge unknown') || raw.includes('视频提交和扣费状态未知')) {
@@ -94,8 +107,7 @@ function humanizeNodeError(copy: RemakeWorkspaceCopy, zh: boolean, raw?: string)
   }
   return zh ? copy.generationFailed(raw.slice(0, 90)) : copy.thisShotDidNotGenerateRetry;
 }
-
-function submissionError(copy: RemakeWorkspaceCopy, zh: boolean, err: unknown) {
+function submissionError(copy: RemakeWorkspaceCopy, err: unknown) {
   if (err instanceof ProductionAccountError) return err.message;
   const switched = switchedOrderError(err);
   if (switched) return switched;
@@ -103,23 +115,17 @@ function submissionError(copy: RemakeWorkspaceCopy, zh: boolean, err: unknown) {
     void useAppStore.getState().refreshAccount(true);
     return copy.couldNotConfirmTheAccountAnd;
   }
-  return humanizeNodeError(copy, zh, err instanceof Error ? err.message : undefined);
+  return humanizeNodeError(err instanceof Error ? err.message : undefined);
 }
 
 export function AdaptProductionStage({
-  analysisId, workflow, liveCast = false,
-  onSettings,
-  copiedBrief,
-  onOpenCanvas,
-  onOpenStoryboard,
-  onOpenDraft,
-  onCopyBrief,
-  onAdaptAgain,
+  analysisId, workflow, liveCast = false, pendingImageChoice, getImageVersion, getSettingsVersions,
+  draftSyncError, retryingDraftSync, onRetryDraftSync, onSettings, copiedBrief,
+  onOpenCanvas, onOpenStoryboard, onOpenDraft, onCopyBrief, onAdaptAgain,
 }: AdaptProductionStageProps) {
+  const locale = useAppStore(s => s.locale);
   const catalog = useProductionModels();
   const { remakeWorkspace: copy, remake: { studio: t } } = useI18n();
-  const locale = useAppStore(s => s.locale);
-  const zh = locale.startsWith('zh');
   const issueKind = { picture: copy.visuals, motion: copy.motion, sound: copy.audio, story: copy.story };
   const pushToast = useAppStore((s) => s.pushToast);
   const displayedAccount = useAppStore(s => s.accountStatus);
@@ -135,6 +141,8 @@ export function AdaptProductionStage({
   };
 
   const [canvas, setCanvas] = useState<CanvasDocument | null>(null);
+  const [entities, setEntities] = useState<StoryEntity[]>();
+  const { imageBlocked, needsRevision } = shotPolicy(canvas, entities, isNodeContentSafety);
   const [runningMode, setRunningMode] = useState<'idle' | 'preview' | 'full' | 'retry' | 'stitch'>('idle');
   const [serverRunning, setServerRunning] = useState(false);
   const [batchId, setBatchId] = useState<string>();
@@ -144,8 +152,7 @@ export function AdaptProductionStage({
   const [recoveries, setRecoveries] = useState<ShotRecovery[]>([]);
   const recovery = recoveries[0];
   const [retrieving, setRetrieving] = useState(false);
-  const [nodeProgress, setNodeProgress] = useState<{ label: string; message?: string;
-    key: 'nodeDownloading' | 'nodeRetryingImage' | 'nodeCheckingContinuity' | 'nodeCloudPending' }>();
+  const [nodeProgress, setNodeProgress] = useState<string>();
   const [reviewing, setReviewing] = useState<'frames' | 'film'>();
   const player = useRef<HTMLVideoElement>(null);
   const [busyNodeId, setBusyNodeId] = useState<string | null>(null);
@@ -157,15 +164,9 @@ export function AdaptProductionStage({
     proposal?: { summary: string; action: string; prompt: string }; error?: string;
   }>();
   const mountedRef = useRef(true);
-  const onSettingsRef = useRef(onSettings);
-  onSettingsRef.current = onSettings;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const callbacksRef = useRef({ onSettings, getImageVersion, getSettingsVersions });
+  callbacksRef.current = { onSettings, getImageVersion, getSettingsVersions };
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
   const refreshCanvas = useCallback(async () => {
     try {
@@ -173,31 +174,23 @@ export function AdaptProductionStage({
         api.getCanvas(workflow.projectId, workflow.canvasId),
         api.listJobs(workflow.projectId).catch(() => []),
       ]);
-      const activeJobs = jobs.filter(
-        (j) =>
-          j.projectId === workflow.projectId &&
-          (!j.canvasId || j.canvasId === workflow.canvasId) &&
-          (j.status === 'running' || j.status === 'queued'),
-      );
+      const project = next.consistencyLock?.locked ? (await api.getProject(workflow.projectId)).project : undefined;
+      const activeJobs = jobs.filter((j) => isActiveCanvasJob(j, workflow.projectId, workflow.canvasId));
       const hasActiveJob = activeJobs.length > 0;
       if (mountedRef.current) {
         const starts = activeJobs.map(job => Date.parse(job.startedAt)).filter(Number.isFinite);
         setJobStarted(starts.length ? Math.min(...starts) : undefined);
+        setEntities(project?.entities);
         setCanvas(next);
         setServerRunning(hasActiveJob);
         setBatchId(activeJobs.find(j => j.kind === 'workflow')?.id);
         const nodeJobs = activeJobs.filter(j => j.kind === 'node' && j.nodeId);
-        let key: NonNullable<typeof nodeProgress>['key'] = 'nodeCloudPending';
-        const detail = nodeJobs.find(j => {
-          const match = /^(?:(视频已生成，正在(?:重新)?下载)|(会员权益服务暂时不可用，正在重试)|(正在核对上一段))/.exec(j.message ?? '');
-          if (!match) return false;
-          key = match[1] ? 'nodeDownloading' : match[2] ? 'nodeRetryingImage' : 'nodeCheckingContinuity';
-          return true;
-        }) ?? nodeJobs.find(j => /^云端(?:排队|生成|处理)中（已等待/.test(j.message ?? ''));
+        const detail = nodeJobs.find(j => ['downloadVideo', 'retryVideo', 'retryImage', 'checkFrame'].includes(progressKey(j.message) ?? '')) ??
+          nodeJobs.find(j => progressKey(j.message)?.startsWith('cloud'));
         const progressNode = detail && next.nodes.find(n => n.id === detail.nodeId);
-        setNodeProgress(progressNode ? { label: progressNode.data.label, message: detail?.message, key } : undefined);
-        const reviewingFilm = activeJobs.some(j => /正在(?:审片|核对成片|回看成片)/.test(j.message ?? ''));
-        const reviewingFrames = activeJobs.some(j => j.kind === 'workflow' && j.message?.startsWith('正在核对相邻首帧'));
+        setNodeProgress(progressNode ? progressNode.data.label + ' · ' + formatProgress(detail?.message ?? '', useAppStore.getState().locale) : undefined);
+        const reviewingFilm = activeJobs.some(j => ['film', 'reviewRetake'].includes(progressKey(j.message) ?? '') || /正在(?:审片|核对成片|回看成片)/.test(j.message ?? ''));
+        const reviewingFrames = activeJobs.some(j => j.kind === 'workflow' && progressKey(j.message) === 'frames');
         setReviewing(reviewingFilm ? 'film' : reviewingFrames ? 'frames' : undefined);
       }
       return { canvas: next, hasActiveJob };
@@ -219,12 +212,12 @@ export function AdaptProductionStage({
     setReviewing(undefined);
     setBusyNodeId(null);
     void refreshCanvas().then((res) => {
-      if (mountedRef.current && res?.canvas) onSettingsRef.current(readProduction(res.canvas.nodes));
+      if (mountedRef.current && res?.canvas) callbacksRef.current.onSettings(readProduction(res.canvas.nodes), 'init');
     });
   }, [workflow.projectId, workflow.canvasId, refreshCanvas]);
 
   const hasRunningNode = useMemo(
-    () => (canvas?.nodes ?? []).some((n) => n.data.status === 'running'),
+    () => (canvas?.nodes ?? []).some((n) => n.data.status === 'running' || n.data.status === 'queued'),
     [canvas],
   );
   const isGenerating = runningMode !== 'idle' || busyNodeId !== null || serverRunning || hasRunningNode;
@@ -255,7 +248,9 @@ export function AdaptProductionStage({
       const result = await api.recoverVideoOrder(workflow.projectId, orderId);
       await refreshCanvas();
       if (result.status === 'failed') {
-        if (mountedRef.current) setStageError(copy.originalOrderFailed);
+        if (mountedRef.current) setStageError(result.code === 'input_image_rejected'
+          ? inputImageNotice[useAppStore.getState().locale]
+          : '云端确认原订单未完成，可重新拍摄这一镜。');
         return;
       }
       if (result.status !== 'saved') {
@@ -266,7 +261,7 @@ export function AdaptProductionStage({
       if (mountedRef.current) pushToast(copy.theOriginalVideoWasRetrievedYou, 'success');
     } catch (error) {
       if (mountedRef.current) setStageError(error instanceof ApiError && error.status === 403
-        ? copy.switchToTheAccountAndWorkspace : submissionError(copy, zh, error));
+        ? copy.switchToTheAccountAndWorkspace : submissionError(copy, error));
     } finally {
       if (mountedRef.current) setRetrieving(false);
     }
@@ -287,6 +282,14 @@ export function AdaptProductionStage({
   }, [canvas]);
 
   const settings = readProduction(canvas?.nodes ?? []);
+  const displaySettings = usePendingStageImageSync({
+    canvas, settings, busy, cancelling, workflow, pendingImageChoice,
+    videoModels: catalog.videoModel, voiceoverLabel: shotNames[locale].voiceover, mountedRef,
+    onSyncStart: () => setSavingSettings(true), onSyncEnd: () => { if (mountedRef.current) setSavingSettings(false); },
+    onCanvasUpdated: (doc) => setCanvas(doc), onSynced: (prod) => callbacksRef.current.onSettings(prod, 'sync'),
+    onBusyDetected: () => { void refreshCanvas(); },
+    onError: (err) => pushToast(remakeErrorMessage(err, t.openFailed), 'error'),
+  });
   const direct = Boolean(settings.directVideo);
   const portraitRisk = editedPortraitRisk(settings.videoModel, liveCast, direct);
   const autoRisk = portraitRisk && settings.videoModelMode === 'auto';
@@ -319,31 +322,30 @@ export function AdaptProductionStage({
   const canRevise = (num: number) => {
     const card = shotCards[num - 1];
     const script = nodeMap.get('adapt-script')?.data.scriptShots?.find(s => s.index === num && s.videoNodeId === card?.vidNode?.id);
-    const frame = card?.imgNode?.data;
-    const image = frame?.outputAssets?.[0];
-    const hasFrame = script?.imageNodeId === card?.imgNode?.id && frame?.status === 'completed' &&
-      !frame.stale && image?.kind === 'image' && !image.sourceProjectId;
+    if (card?.vidNode && imageBlocked(card.vidNode)) return false;
     return Boolean(analysisId && workflow.runId && canvas && card && !card.held && !card.redrawn &&
       script && (script.dialogue ?? '').trim() === card.shot.dialogue.trim() &&
-      supportsRevision(num, direct, card.vidNode?.data, canvas.edges, hasFrame));
+      supportsRevision(num, direct, card.vidNode?.data, canvas.edges, hasRevisionFrame(script, card.imgNode)));
   };
   const failedPrep = prepNodes.find(n => n.data.status === 'error');
   const pendingCheck = shotCards.find(c => c.held || c.redrawn);
   const blockedShot = shotCards.find(c => needsRevision(c.vidNode) || needsRevision(c.imgNode) || needsRevision(c.ttsNode));
   const editorNode = nodeMap.get('adapt-editor');
   const { videoModel: activeVideoModel, imageModel: activeImageModel, burnSubtitles: activeBurnSubtitles } = settings;
-  const changeSettings = async (next: AdaptProductionSettings) => {
+  const changeSettings = async (next: AdaptProductionConfig) => {
     if (busy || !canvas) return;
     setSavingSettings(true);
     try {
-      const latest = await api.getCanvas(workflow.projectId, workflow.canvasId);
-      configureProduction(latest, workflow, next, catalog.videoModel.find(m => m.id === next.videoModel));
-      const saved = await api.saveCanvas(workflow.projectId, latest);
-      if (mountedRef.current) {
-        setStageError(null);
-        setCanvas(saved);
-        onSettings(next);
-      }
+      const res = await saveStageProductionSettings({
+        next, displayed: displaySettings, workflow, videoModels: catalog.videoModel, voiceoverLabel: shotNames[locale].voiceover,
+        getImageVersion: () => callbacksRef.current.getImageVersion?.(),
+        getSettingsVersions: () => callbacksRef.current.getSettingsVersions?.(),
+        getCanvas: () => api.getCanvas(workflow.projectId, workflow.canvasId),
+        saveCanvas: (doc) => api.saveCanvas(workflow.projectId, doc),
+      });
+      if (!res) return;
+      callbacksRef.current.onSettings(res.applied, 'user', { ...res.meta, mounted: mountedRef.current });
+      if (mountedRef.current) { setStageError(null); setCanvas(res.saved); }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : copy.couldNotSaveSettingsTryAgain, 'error');
       await refreshCanvas();
@@ -490,7 +492,7 @@ export function AdaptProductionStage({
         state?.hasActiveJob || state?.canvas.nodes.some((n) => n.data.status === 'running'),
       );
       if (mountedRef.current && !stillRunning) {
-        setStageError(submissionError(copy, zh, err));
+        setStageError(submissionError(copy, err));
       }
     } finally {
       if (mountedRef.current) {
@@ -552,7 +554,7 @@ export function AdaptProductionStage({
   const handleRetryAllFailed = async () => {
     if (busy) return;
     if (blockedShot) return showBlockedShot();
-    const failedIds = stats.failedNodes.map((n) => n.id);
+    const failedIds = stats.failedNodes.filter(n => !imageBlocked(n)).map((n) => n.id);
     if (failedIds.length === 0) return;
     await runBatch('retry', failedIds);
   };
@@ -569,7 +571,7 @@ export function AdaptProductionStage({
       else await refreshCanvas();
     } catch (err) {
       if (mountedRef.current) {
-        setStageError(submissionError(copy, zh, err));
+        setStageError(submissionError(copy, err));
       }
     } finally {
       if (mountedRef.current) setRunningMode('idle');
@@ -617,7 +619,7 @@ export function AdaptProductionStage({
       else await refreshCanvas();
     } catch (err) {
       if (mountedRef.current) {
-        setStageError(submissionError(copy, zh, err));
+        setStageError(submissionError(copy, err));
       }
       await refreshCanvas();
     } finally {
@@ -629,10 +631,10 @@ export function AdaptProductionStage({
     const image = source.nodes.find(n => n.id === 'adapt-shot-' + number + '-img');
     const video = source.nodes.find(n => n.id === 'adapt-shot-' + number + '-vid');
     if (!image || !video || !source.revision) return;
-    const model = readProduction(source.nodes).imageModel;
+    const prod = readProduction(source.nodes);
     void handleRunSingleNode(choice === 'redraw' ? image.id : video.id, choice === 'redraw' ? {
-      ...(model ? { model } : {}),
-      prompt: [image.data.prompt, correction && copy.frameCorrectionPrefix + correction].filter(Boolean).join('\n'),
+      ...(prod.imageModel ? { model: prod.imageModel } : {}), ...(prod.imageProviderId ? { providerId: prod.imageProviderId } : {}),
+      prompt: [image.data.prompt, correction && '本次首帧调整（以此为准）：' + correction].filter(Boolean).join('\n'),
     } : undefined, scope ? { scope, revision: source.revision } : undefined);
   };
 
@@ -684,12 +686,7 @@ export function AdaptProductionStage({
     setCancelling(true);
     try {
       const jobs = await api.listJobs(workflow.projectId);
-      const activeJobs = jobs.filter(
-        (j) =>
-          j.projectId === workflow.projectId &&
-          (!j.canvasId || j.canvasId === workflow.canvasId) &&
-          (j.status === 'running' || j.status === 'queued'),
-      );
+      const activeJobs = jobs.filter((j) => isActiveCanvasJob(j, workflow.projectId, workflow.canvasId));
       await Promise.all(activeJobs.map((j) => api.cancelJob(j.id, workflow.projectId).catch(() => undefined)));
     } finally {
       await refreshCanvas();
@@ -714,7 +711,7 @@ export function AdaptProductionStage({
     if (runningMode === 'stitch' || stats.editorRunning) {
       return stats.ttsTotal > 0 ? copy.dubbingAndRenderingTheFinalFilm : activeBurnSubtitles ? copy.renderingTheFinalFilmAndBurning : copy.editingAndRenderingTheFinalFilm;
     }
-    if (isGenerating && nodeProgress) return `${nodeProgress.label} · ${zh ? nodeProgress.message : copy[nodeProgress.key]}`;
+    if (isGenerating && nodeProgress) return nodeProgress;
     if (runningMode === 'preview' && direct) return copy.shootingTheFirstTwoTestShots;
     if (runningMode === 'preview') {
       if (stats.sceneRunning > 0) return copy.firstTwoTestShotsMatchingScene(stats.sceneDone, stats.sceneTotal);
@@ -741,9 +738,9 @@ export function AdaptProductionStage({
       }
       return stats.ttsTotal > 0 ? copy.dubbingAndAssemblingTheFinalFilm : activeBurnSubtitles ? copy.assemblingTheFinalFilmWithBurned : copy.assemblingTheFinalFilm;
     }
-    if (failedPrep) return failedPrep.data.label + copy.didNotFinishSuffix + humanizeNodeError(copy, zh, failedPrep.data.errorMessage);
+    if (failedPrep) return failedPrep.data.label + copy.didNotFinishSuffix + humanizeNodeError(failedPrep.data.errorMessage);
     const failedShot = stats.failedNodes.find(n => !isUpstreamIncomplete(n.data.errorMessage, n.data.errorCode));
-    if (failedShot) return humanizeNodeError(copy, zh, failedShot.data.errorMessage);
+    if (failedShot) return humanizeNodeError(failedShot.data.errorMessage);
     if (finalVideoUrl && stats.editorDone) return copy.theCompleteFilmIsReadyPlay;
     if (stats.vidTotal && stats.vidDone === stats.vidTotal && stats.ttsDone === stats.ttsTotal) return copy.allShotsAreReadyTheEdit;
     if (stats.vidDone > 0) return copy.shotsAreReadyFinishTheRemaining(stats.vidDone, stats.vidTotal);
@@ -889,7 +886,7 @@ export function AdaptProductionStage({
           <div className="adp-row">
             {canvas && <ProductionSettings stage="prod" liveCast={liveCast}
               sceneDurations={workflow.shots.some(s => s.lines) ? workflow.shots.map(s => s.requestedDurationSec ?? s.durationSec) : undefined}
-              onOpenDraft={onOpenDraft} sourceLocked={!canSwitchSource} list={catalog} value={settings} busy={busy} excluded={denied}
+              onOpenDraft={onOpenDraft} sourceLocked={!canSwitchSource} list={catalog} value={displaySettings} busy={busy} excluded={denied}
               locked={audioModeLocked(canvas.nodes)} onChange={next => void changeSettings(next)} />}
             <Button type="button" variant="ghost" size="md" onClick={onOpenStoryboard}>{copy.shotList}</Button>
             <Button
@@ -965,6 +962,10 @@ export function AdaptProductionStage({
         {stageError && !(pendingCheck && stageError.includes(copy.firstFrameAwaitingApproval)) && (
           <Alert variant="error" description={stageError} />
         )}
+        {draftSyncError && (
+          <Alert variant="error" data-testid="adapt-draft-sync-error" description={draftSyncError}
+            action={onRetryDraftSync && <Button type="button" variant="secondary" size="sm" loading={retryingDraftSync} data-testid="adapt-retry-draft-sync" onClick={onRetryDraftSync}>{t.retryDraftSync}</Button>} />
+        )}
 
         {stats.failedNodes.length > 0 && !pendingCheck && !busy && !recovery && (
           <div className="adp-prod-error-bar">
@@ -980,17 +981,17 @@ export function AdaptProductionStage({
             </div>
             {failedPrep && canSwitchSource && directAvailable && (
               <Button type="button" variant="secondary" size="sm" data-testid="adapt-switch-direct"
-                onClick={() => void changeSettings({ ...settings, directVideo: true })}>{copy.switchToTextToVideo}</Button>
+                onClick={() => void changeSettings({ ...displaySettings, directVideo: true })}>
+                切换为文生视频
+              </Button>
             )}
-            {failedPrep && (
+            {failedPrep && !imageBlocked(failedPrep) && (
               <Button type="button" variant="secondary" size="sm"
                 data-testid="adapt-retry-prep" onClick={() => void handleRunSingleNode(failedPrep.id)}>{copy.retryOnlyThisImage}</Button>
             )}
             <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              icon={<RefreshCw size={12} aria-hidden="true" />}
+              type="button" variant="secondary" size="sm" icon={<RefreshCw size={12} aria-hidden="true" />}
+              disabled={!blockedShot && stats.failedNodes.every(node => imageBlocked(node))}
               onClick={handleRetryAllFailed}
             >
               {blockedShot ? copy.viewShot(blockedShot.num) : copy.retryAllFailedItems}
@@ -1112,22 +1113,22 @@ export function AdaptProductionStage({
             const waiting = held || redrawn;
             const editKey = num + '/' + review?.frameId + '/' + review?.key;
             const correction = frameEdits[editKey] ?? review?.correction ?? '';
+            const status = (key: string) => formatProgress('progress.' + key, locale);
             const statusText = original || checkingOrder
-              ? (original?.pending || checkingOrder ? copy.orderPendingConfirmation : copy.readyToRetrieve) + (vidUrl ? copy.showingPreviousVideo : '')
-              : queued ? (queued.choice === 'redraw' ? copy.redrawQueued : copy.shootQueued)
-              : policyHold ? copy.needsAdjustment : held ? copy.firstFrameAwaitingApproval : redrawn ? copy.redrawnAwaitingReview
+              ? (original?.pending || checkingOrder ? status('orderCheck') : status('retrieve')) + (vidUrl ? ' · ' + status('previous') : '')
+              : queued ? (queued.choice === 'redraw' ? status('redrawQueue') : status('shootQueue'))
+              : policyHold ? status('adjust') : held ? status('frameCheck') : redrawn ? status('redrawn')
               : vidRunning
-                ? copy.generatingVideo2
+                ? status('shotVideo')
                 : imgRunning
-                  ? copy.generatingFirstFrame
+                  ? status('shotFrame')
                   : ttsRunning
-                    ? copy.dubbing3
-                    : errNode && isUpstreamIncomplete(errNode.data.errorMessage, errNode.data.errorCode) ? copy.waitingForAssets : errNode
-                      ? vidUrl ? copy.reshootFailedShowingPreviousVideo : copy.shotGenerationFailed
-                      : vidUrl ? copy.videoComplete : imgUrl
-                        ? copy.firstFrameReadyVideoPending
-                        : copy.notStarted;
-
+                    ? status('shotVoice')
+                    : errNode?.data.errorMessage?.includes('上游节点未完成') ? status('waitingAssets') : errNode
+                      ? vidUrl ? status('retakeError') : status('generationError')
+                      : vidUrl ? status('videoReady') : imgUrl
+                        ? status('frameReady')
+                        : status('pendingShot');
             const currentVideoModel = vidNode?.data.model ?? '';
             const clipSec = vidNode?.data.outputAssets?.[0]?.durationSec;
             const displaySec = clipSec ? Math.round(clipSec * 10) / 10 : vidNode?.data.durationSec ?? shot.durationSec;
@@ -1215,7 +1216,7 @@ export function AdaptProductionStage({
                   ) : switched ? null : original ? (
                     <p className="adp-note">{original.pending ? copy.theOrderIsUnconfirmedCheckIt : copy.theVideoIsReadyWithThe}</p>
                   ) : !redrawn && errNode ? (
-                    <p className="adp-prod-shot-err">{humanizeNodeError(copy, zh, errNode.data.errorMessage)}</p>
+                    <p className="adp-prod-shot-err">{humanizeNodeError(errNode.data.errorMessage)}</p>
                   ) : review?.status === 'unavailable' ? (
                     <p className="adp-note">{copy.couldNotCheckAdjacentFirstFrames}</p>
                   ) : null}
@@ -1300,11 +1301,9 @@ export function AdaptProductionStage({
                     ) : errNode ? (
                       <>
                         <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
+                          type="button" variant="ghost" size="sm"
                           icon={<RefreshCw size={12} aria-hidden="true" />}
-                          disabled={busy}
+                          disabled={busy || imageBlocked(errNode)}
                           onClick={() => {
                             if (imgNode && errNode.id === imgNode.id) {
                               const ids = [
@@ -1324,11 +1323,11 @@ export function AdaptProductionStage({
                             variant="ghost"
                             size="sm"
                             icon={<VideoGenerate size={13} aria-hidden="true" />}
-                            disabled={busy}
+                            disabled={busy || imageBlocked(errNode)}
                             onClick={() =>
                               void handleRunSingleNode(errNode.id, { model: fallbackVideoModel })
                             }
-                          >{copy.replace}{fallbackVideoLabel}{copy.reshoot2}</Button>
+                          >{copy.switchModelAndReshoot(fallbackVideoLabel)}</Button>
                         )}
                       </>
                     ) : vidNode && (imgUrl || direct) ? (
@@ -1356,15 +1355,15 @@ export function AdaptProductionStage({
                         size="sm"
                         icon={<ImageGenerate size={13} aria-hidden="true" />}
                         disabled={busy}
-                        onClick={() =>
-                          void handleRunSingleNode(
-                            imgNode.id,
-                            activeImageModel && activeImageModel !== imgNode.data.model
-                              ? { model: activeImageModel }
-                              : undefined,
-                          )
-                        }
-                      >{copy.generateTheFirstFrameForThis}</Button>
+                        onClick={() => void handleRunSingleNode(
+                          imgNode.id,
+                          (activeImageModel && activeImageModel !== imgNode.data.model) || (settings.imageProviderId && settings.imageProviderId !== imgNode.data.providerId)
+                            ? { ...(activeImageModel ? { model: activeImageModel } : {}), ...(settings.imageProviderId ? { providerId: settings.imageProviderId } : {}) }
+                            : undefined,
+                        )}
+                      >
+                        先画这一镜首帧
+                      </Button>
                     ) : null}
                   </div>
                 </div>

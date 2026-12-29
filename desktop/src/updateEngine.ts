@@ -1,9 +1,15 @@
+import { readDeferral, saveDeferral } from './updateDeferral.ts';
+import { checkFailure } from './checkFailure.ts';
+import { downloadFailure, type DownloadMode } from './downloadDiagnostics.ts';
 import { BRAND } from '../../shared/brand.ts';
 import templates from './install-messages.json' with { type: 'json' };
 import type { MacLocation } from './macInstall.ts';
 import type { UpdateTrigger } from './updateTracking.ts';
 import { manualInstaller, requiresUpdate } from './updateFeed.ts';
 import { failure, updateErrorCategory, type InstallPreparation, type QuitGuard, type UpdateNotice, type UpdateOptions, type Reminder, type Updater } from './updates.ts';
+
+const RESTART_VERIFY_TIMEOUT_MS = 10_000;
+const QUIT_VERIFY_TIMEOUT_MS = 3_000;
 
 const installMessages = Object.fromEntries(Object.entries(templates).map(([locale, { title, detail }]) => [
   locale, { title: title.replace('{app}', BRAND.displayName), detail: detail.replace('{app}', BRAND.displayName) },
@@ -25,7 +31,7 @@ export function createUpdateEngine({
   let downloaded: string | undefined;
   let payloads: string | undefined;
 
-  let differential = false;
+  let mode: DownloadMode = 'unobserved';
   let transferred: number | undefined;
   let total: number | undefined;
   let closing = false;
@@ -40,6 +46,24 @@ export function createUpdateEngine({
   let prompts: ReturnType<typeof import('./updateOffers.ts').createUpdatePrompts> | undefined;
   const enabled = packaged && channel !== 'none';
   const installer = manualInstaller(channel, platform, arch);
+
+  let skipped = readDeferral(userData);
+  const deferred = () => Boolean(downloaded && skipped === downloaded && !promptTarget);
+
+  function defer(version: string, prompt: 'banner' | 'restart') {
+    if (closing || nativeHandoff || promptTarget || !updater || downloaded !== version || deferred()) return;
+    updater.autoInstallOnAppQuit = false;
+    skipped = version;
+    invalidated?.();
+    changed?.();
+    report?.({ type: 'prompt_choice', target: version, prompt, choice: 'skip_version' });
+    try {
+      saveDeferral(userData, version);
+    } catch (error) {
+      report?.({ type: 'prompt_failed', target: version, prompt, action: 'skip', ...failure(error) });
+      return 'deferFailed' as const;
+    }
+  }
 
   function belowMinimum(version: string) {
     return minimum && !requiresUpdate(currentVersion, version, minimum);
@@ -78,12 +102,29 @@ export function createUpdateEngine({
     changed?.();
   }
 
+  // Flush idle sockets on the isolated electron-updater partition before each
+  // feed check so half-open HTTP/2 connections dropped by upstream/proxy idle
+  // timeouts do not stall for Chromium's ~10s PING liveness window.
+  function resetUpdaterConnections(client: Updater): Promise<void> | undefined {
+    try {
+      const session = client.netSession;
+      if (typeof session?.closeAllConnections !== 'function') return;
+      return Promise.resolve(session.closeAllConnections()).catch(error => {
+        logger?.warn?.(`reset_updater_connections_failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    } catch (error) {
+      logger?.debug?.(`updater_net_session_unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+  }
+
   // electron-updater coalesces in-flight checks. A timed-out response must
   // never authorize an install requested later. Wait within the same deadline
   // for the old request to settle, then ask for fresh metadata.
   let checking: Promise<void> | undefined;
   function readFeed(client: Updater) {
-    const request = client.checkForUpdates();
+    const reset = resetUpdaterConnections(client);
+    const request = reset ? reset.then(() => client.checkForUpdates()) : client.checkForUpdates();
     const clear = () => { if (checking === next) checking = undefined; };
     const next = request.then(clear, clear);
     checking = next;
@@ -109,12 +150,13 @@ export function createUpdateEngine({
       ready.autoDownload = false;
       ready.allowDowngrade = false;
       if (!downloaded) return { status: 'withdrawn' };
+      const timeoutMs = mode === 'restart' ? RESTART_VERIFY_TIMEOUT_MS : QUIT_VERIFY_TIMEOUT_MS;
       const fresh = await Promise.race([
         (async () => {
           if (checking) await checking;
           return offline ? null : readFeed(ready);
         })(),
-        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000).unref(); }),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs).unref(); }),
       ]);
       if (!fresh) {
         offline = true;
@@ -125,6 +167,13 @@ export function createUpdateEngine({
       if (!fresh.isUpdateAvailable || fresh.updateInfo.version !== downloaded || payloadIdentity(fresh.updateInfo) !== payloads) {
         reason = 'withdrawn';
         return { status: 'withdrawn' };
+      }
+      const floor = (fresh.updateInfo as { minVersion?: unknown }).minVersion;
+      const skipOnQuit = (version: string) => mode === 'quit' && version === skipped && !minimum &&
+        !requiresUpdate(currentVersion, version, floor);
+      if (skipOnQuit(downloaded)) {
+        cancelled = true;
+        return { status: 'cancelled' };
       }
       if (platform === 'darwin') {
         location = await macLocation?.();
@@ -138,6 +187,11 @@ export function createUpdateEngine({
           return { status: 'cancelled' };
         }
         if (!downloaded || belowMinimum(downloaded)) return { status: 'withdrawn' };
+        // The signed minimum can be withdrawn while the sidecar stops.
+        if (skipOnQuit(downloaded)) {
+          cancelled = true;
+          return { status: 'cancelled' };
+        }
         nativeHandoff = true;
         if (!await verifyMacUpdate(nativeMacUpdater)) {
           reason = 'withdrawn';
@@ -193,7 +247,7 @@ export function createUpdateEngine({
     }
   }
 
-  async function run(trigger: UpdateTrigger): Promise<UpdateNotice | void | 'refresh'> {
+  async function run(trigger: UpdateTrigger, retrying: boolean): Promise<UpdateNotice | void | 'refresh' | 'transient'> {
     if (!enabled) return 'development';
     const portable = platform === 'win32' && Boolean(env.PORTABLE_EXECUTABLE_FILE || env.PORTABLE_EXECUTABLE_DIR);
     const canInstall = (platform === 'darwin' && await (developerId ??= signed())) || (platform === 'win32' && !portable);
@@ -213,7 +267,7 @@ export function createUpdateEngine({
         const { restrictDownloads, observeDownloadMode, createUpdatePrompts } = await import('./updateDownloads.ts');
         prompts = createUpdatePrompts({
           userData, promptRelease, openExternal, showReady, confirmRestart, restartAndInstall, installer, report, failure,
-          manual, current: target => !closing && downloaded === target,
+          manual, defer, current: target => !closing && !deferred() && downloaded === target,
         });
         updater = await load();
         if (logger) updater.logger = logger;
@@ -227,8 +281,8 @@ export function createUpdateEngine({
         if (canInstall) restrictDownloads(updater, platform, arch, displayVersion);
         if (canInstall && updater.logger && report) {
           updater.logger = observeDownloadMode(updater.logger, value => {
-            differential = value;
-            if (!value) {
+            mode = value;
+            if (value === 'fallback') {
               transferred = total = undefined;
               status?.({ percent: 0 });
             }
@@ -240,7 +294,7 @@ export function createUpdateEngine({
       // NSIS registers its exit hook during download. Mac remains unarmed.
       updater.autoInstallOnAppQuit = !check.metadata_only && platform === 'win32';
       transferred = total = undefined;
-      differential = false;
+      mode = 'unobserved';
       // Channel changes in electron-updater can re-enable downgrades.
       updater.allowDowngrade = false;
       updater.autoDownload = !check.metadata_only;
@@ -248,7 +302,8 @@ export function createUpdateEngine({
     } catch (error) {
       if (updater && !downloaded) updater.autoInstallOnAppQuit = false;
       if (!downloaded || manual()) status?.({ failure: updateErrorCategory(error) });
-      report?.({ type: 'check_finished', ...check, ...failure(error) });
+      const failed = failure(error);
+      report?.({ type: 'check_finished', ...check, ...failed, check_failure: checkFailure(error, failed.error_category, !updater) });
       if (promptTarget) return enforce(promptTarget, blocked);
       return 'failed';
     }
@@ -256,7 +311,7 @@ export function createUpdateEngine({
     const checked = { type: 'check_finished', ...check, target: version } as const;
     if (!result || (result.isUpdateAvailable && !version)) {
       status?.({ failure: 'other' });
-      report?.({ ...checked, ...failure() });
+      report?.({ ...checked, ...failure(), check_failure: result ? 'manifest_invalid' : 'empty_result' });
     } else {
       report?.({ ...checked, outcome: result.isUpdateAvailable ? 'available' : 'current' });
     }
@@ -291,7 +346,8 @@ export function createUpdateEngine({
     if (canInstall) {
       const start = performance.now();
       const metrics = () => ({
-        type: 'download_finished', target: version, duration_ms: Math.round(performance.now() - start), differential,
+        type: 'download_finished', target: version, duration_ms: Math.round(performance.now() - start),
+        differential: mode === 'delta', download_mode: mode, download_retry: retrying,
         transferred_bytes: transferred, total_bytes: total,
       } as const);
       let cancelled = false;
@@ -317,12 +373,17 @@ export function createUpdateEngine({
           return promptTarget ? enforce(promptTarget) : undefined;
         }
         downloaded = version;
+        if (deferred()) updater.autoInstallOnAppQuit = false;
         payloads = payloadIdentity(result.updateInfo);
         changed?.();
       } catch (error) {
         updater.autoInstallOnAppQuit = false;
         status?.({ failure: updateErrorCategory(error) });
-        report?.({ ...metrics(), ...failure(error) });
+        const detail = cancelled ? 'cancelled' : downloadFailure(error);
+        const failed = failure(error);
+        report?.({ ...metrics(), ...failed, download_failure: detail });
+        if (!promptTarget && !closing && backgroundCheck && background && failed.error_category === 'network' &&
+            (detail === 'connection' || detail === 'timeout' || detail === 'http_5xx')) return 'transient';
         if (cancelled && manual() && backgroundCheck && version && !belowMinimum(version)) return 'refresh';
         return promptTarget ? enforce(promptTarget) : 'download';
       } finally {
@@ -334,17 +395,19 @@ export function createUpdateEngine({
     if (!version) return 'failed';
     if (canInstall) {
       if (manual()) return prompts!.offerRestart(updater, version);
+      if (deferred()) return;
       return prompts!.notifyReady(updater, version);
     }
 
     return prompts!.offerRelease(version);
   }
 
-  async function check(trigger: UpdateTrigger) {
-    try { return await run(trigger); } finally { backgroundCheck = false; }
+  async function check(trigger: UpdateTrigger, retrying = false) {
+    try { return await run(trigger, retrying); } finally { backgroundCheck = false; }
   }
 
   return {
+    defer, get deferred() { return deferred(); },
     run: check, prepareInstall, prepareRelaunch, installMessages,
     get cacheBusy() { return Boolean(downloaded || promptTarget || closing); },
     get mandatory() { return Boolean(feedTarget); },

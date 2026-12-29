@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { generateCompatibleSpeech, listCompatibleModels } from '../server/providers/compatible.ts';
 import { speechVoiceState } from '../shared/model-capabilities.ts';
+import { VALID_MP3_BUFFER } from './fixtures/media.ts';
 
 test('Bifrost ElevenLabs models are listed as TTS and require a selectable voice ID', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({
@@ -40,24 +41,16 @@ test('Bifrost ElevenLabs models are listed as TTS and require a selectable voice
 });
 
 test('compatible ElevenLabs speech uses Bifrost OpenAI TTS request shape', async t => {
+  const modelId = 'elevenlabs/eleven_multilingual_v2';
   let request: Request | undefined;
   t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
-    request = input instanceof Request ? input : new Request(input, init);
-    return new Response(new Uint8Array([1, 2, 3]), {
-      headers: { 'content-type': 'audio/mpeg' },
-    });
+    const next = input instanceof Request ? input : new Request(input, init);
+    if (new URL(next.url).pathname.endsWith('/models')) return Response.json({ data: [{ id: modelId }] });
+    request = next;
+    return new Response(Uint8Array.from(VALID_MP3_BUFFER), { headers: { 'content-type': 'audio/mpeg' } });
   });
-
-  const model = {
-    id: 'elevenlabs/eleven_multilingual_v2',
-    name: 'ElevenLabs Multilingual v2',
-    displayName: 'ElevenLabs Multilingual v2',
-    providerId: 'bifrost-test',
-    providerKind: 'openai-compatible' as const,
-    modality: 'audio' as const,
-    categories: ['TEXT-TO-SPEECH'],
-    costTier: 'standard' as const,
-  };
+  const [model] = await listCompatibleModels({ providerId: 'bifrost-test',
+    baseUrl: 'http://bifrost:8080/v1', forceRefresh: true });
   const output = await generateCompatibleSpeech({
     baseUrl: 'http://bifrost:8080/v1',
     apiKey: 'sk-bf-test',
@@ -74,6 +67,6 @@ test('compatible ElevenLabs speech uses Bifrost OpenAI TTS request shape', async
     voice: '21m00Tcm4TlvDq8ikWAM',
     response_format: 'mp3',
   });
-  assert.deepEqual([...output.buffer], [1, 2, 3]);
+  assert.deepEqual(output.buffer, VALID_MP3_BUFFER);
   assert.equal(output.mimeType, 'audio/mpeg');
 });

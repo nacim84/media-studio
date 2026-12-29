@@ -4,6 +4,7 @@ import { API_ENDPOINTS, API_ENV, endpoints, isOpenDesignWebUrl } from './api-env
 export interface LinkBilling {
   code: 'insufficient_balance' | 'tier_limit_exceeded';
   resetAt?: string;
+  /** Empty when Link supplies no trusted override. The CTA chooses its own dashboard target. */
   rechargeUrl: string;
 }
 
@@ -54,6 +55,27 @@ export function safeRechargeUrl(value: unknown, fallback = endpoints.go + '/'): 
     // fail-open: missing or malformed destinations use the public plans page.
   }
   return fallback;
+}
+
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+export function isTrustedStripeCheckoutUrl(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    !value ||
+    value.length > 4096 ||
+    value !== value.trim() ||
+    CONTROL_CHAR_RE.test(value)
+  ) {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'checkout.stripe.com' && !url.port && !url.username && !url.password;
+  } catch {
+    // fail-open: reject malformed or unparseable Stripe checkout URLs.
+    return false;
+  }
 }
 
 // Authentication intents must not carry marketing parameters or a desktop credential.

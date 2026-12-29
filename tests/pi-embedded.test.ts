@@ -4,14 +4,15 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer as httpServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { agentProviderModelId } from '../shared/agent-model-id.ts';
 import type { AppEvent } from '../shared/types.ts';
 
 test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), 'opentv-pi-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-pi-'));
+  t.mock.method(os, 'homedir', () => home);
   const env = { ...process.env };
   const amr = path.join(home, '.amr');
   Object.assign(process.env, {
@@ -20,11 +21,9 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
   });
   for (const key of ['OPENTV_PI_AGENT', 'ATLASCLOUD_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY',
     'DEEPSEEK_API_KEY', 'OPENAI_COMPATIBLE_BASE_URL', 'PI_CODING_AGENT_DIR']) delete process.env[key];
-  t.after(async () => {
-    process.env = env;
-    await rm(home, { recursive: true, force: true });
-  });
-  const { createServer } = await import('./fixtures/server.ts');
+  t.after(() => { process.env = env; });
+  const { createServer, cleanupServerHome } = await import('./fixtures/server.ts');
+  const beforeRemove = cleanupServerHome(t, home, 5);
   const { eventBus } = await import('../server/events.ts');
   const { createVelaModelSource } = await import('../server/agents/pi-models.ts');
   const requests: Array<{
@@ -157,7 +156,7 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
   });
   link.listen(0, '127.0.0.1');
   await once(link, 'listening');
-  t.after(() => { link.closeAllConnections(); link.close(); });
+  beforeRemove(() => { link.closeAllConnections(); link.close(); });
   const address = link.address();
   assert.ok(address && typeof address !== 'string');
   const url = 'http://127.0.0.1:' + address.port + '/v1';
@@ -168,9 +167,9 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
   await login(true);
   const handle = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
-    templatesPath: path.join(home, 'templates.json'), enableWatcher: false,
+    templatesPath: path.join(home, 'templates.json'), jobLimits: { tempRoot: home }, enableWatcher: false,
   });
-  t.after(() => handle.close());
+  beforeRemove(() => handle.close());
   const { project, canvas } = await handle.store.createProject({ name: 'pi' });
   const session = await handle.agentRuntime.createSession(project.id);
   const { url: origin } = await handle.listen(0, '127.0.0.1');
@@ -225,7 +224,7 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
     // The first turn dynamically loads the pi SDK. Keep steady-state event
     // deadlines independent of the cold import on slower Windows runners.
     const done = next('agent:done', project.id, 25_000);
-    const response = await post('messages?wait=0', { content: 'create' });
+    const response = await post('messages?wait=0', { content: 'create', locale: 'ja-JP' });
     assert.equal(response.status, 202);
     const receipt = await response.json();
     assert.equal(receipt.sessionId, session.id);
@@ -239,6 +238,7 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
     assert.ok(JSON.stringify(requests[0].messages).includes(`${BRAND.displayName} Director Skill`));
     const system = requests[0].messages.filter(message => message.role === 'system');
     assert.match(JSON.stringify(system), /isUserDefault: true/);
+    assert.match(JSON.stringify(system), /By default, respond in Japanese/);
     assert.doesNotMatch(JSON.stringify(requests[0].messages), /UNTRUSTED_PROJECT_INSTRUCTION/);
     assert.ok(events.some((e) => e.type === 'agent:thinking'));
     assert.ok(events.some((e) => e.type === 'agent:delta'));
@@ -315,6 +315,24 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
     } finally {
       await handle.providers.updateUserSettings({ defaultModels: settings.defaultModels });
     }
+  });
+
+  await t.test('first messages rename only untouched default session titles across languages', async () => {
+    const runtime = handle.agentRuntime;
+    for (const [locale, title] of [
+      ['en-US', 'New Session'], ['zh-CN', '新导演对话'], ['ja-JP', '新しいセッション'], ['ko-KR', '새 세션'],
+    ]) {
+      const chat = await runtime.createSession(project.id, { locale });
+      assert.equal(chat.title, title);
+      const result = await runtime.sendMessage(project.id, chat.id, { content: 'Night   train', locale: 'en-US' });
+      assert.equal(result.title, 'Night train');
+    }
+    const blank = await runtime.createSession(project.id, { title: '   ', locale: 'zh-CN' });
+    assert.equal((await runtime.sendMessage(project.id, blank.id, { content: 'First' })).title, 'First');
+    const custom = await runtime.createSession(project.id, { title: 'New Session' });
+    assert.equal((await runtime.sendMessage(project.id, custom.id, { content: 'First' })).title, 'New Session');
+    await runtime.updateSession(project.id, custom.id, { title: '新导演对话' });
+    assert.equal((await runtime.sendMessage(project.id, custom.id, { content: 'Second' })).title, '新导演对话');
   });
 
   await t.test('ignore existing pi settings, instructions and extensions', async () => {

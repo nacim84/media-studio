@@ -1,5 +1,8 @@
 export type UiThemeMode = 'light' | 'dark' | 'system';
 export type UiLocale = 'zh-CN' | 'en-US' | 'fr-FR' | 'ja-JP' | 'ko-KR' | 'system';
+
+// Older four-locale tables use English until their French copy is available.
+export const legacyCopyLocale = { 'en-US': 'en-US', 'fr-FR': 'en-US', 'zh-CN': 'zh-CN', 'ja-JP': 'ja-JP', 'ko-KR': 'ko-KR' } as const;
 export type UiCanvasInputMode = 'auto' | 'trackpad' | 'mouse';
 export type UiCanvasScrollbarMode = 'auto' | 'always' | 'hidden';
 

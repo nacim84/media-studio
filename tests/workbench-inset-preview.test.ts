@@ -8,7 +8,7 @@ import { describe, it, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { launchBrowser } from './helpers/browser.ts';
 import { createServer } from '../server/index.ts';
-import { storedCanvas } from '../server/projects/asset-paths.ts';
+import { storedCanvas, templateMediaSource } from '../server/projects/asset-paths.ts';
 import {
   buildExportTimeline,
   computeActualContentEndSec,
@@ -195,11 +195,14 @@ describe('Video Editor & 3D Director Workbench Desktop Insets & Preview Monitor'
     const pageZoomAvailable = () => page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', {
       key: '=', ctrlKey: true, altKey: true, bubbles: true, cancelable: true,
     })));
-    const open = async ({ checkFills = false } = {}) => {
+    const openCanvas = async () => {
       await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`, {
         waitUntil: 'domcontentloaded',
       });
       await page.waitForSelector('.otv-editor-card-actions button', { visible: true });
+    };
+    const open = async ({ checkFills = false } = {}) => {
+      await openCanvas();
       assert.ok(await pageZoomAvailable(), 'The canvas must leave the page zoom accelerator available');
       const canvasFills = checkFills ? await toggleFills('.otv-canvas-bottom-bar-track') : null;
       // Initial canvas layout can move the card after it becomes visible.
@@ -213,7 +216,7 @@ describe('Video Editor & 3D Director Workbench Desktop Insets & Preview Monitor'
       assert.ok(await pageZoomAvailable(), 'The timeline must leave the page zoom accelerator available');
       if (canvasFills) assert.deepEqual(await toggleFills('.otv-ve-seg-group'), canvasFills);
     };
-    return { tmp, handle, project, canvas, page, open, probe };
+    return { tmp, handle, project, canvas, page, open, openCanvas, probe };
   }
 
   async function seedCaptions({ handle, project, canvas }: NonNullable<Awaited<ReturnType<typeof editorFixture>>>) {
@@ -233,6 +236,110 @@ describe('Video Editor & 3D Director Workbench Desktop Insets & Preview Monitor'
       } }], edges: [],
     });
   }
+
+  const editorCard = '.react-flow__node[data-id="edit"]';
+  const openEditor = '[data-testid="open-video-editor-btn"]';
+  const workbench = '[data-testid="video-editor-workbench"]';
+
+  it('fills the duration of cached template audio without extending a trimmed copy', async t => {
+    const fixture = await editorFixture(t);
+    if (!fixture) return;
+    await seedCaptions(fixture);
+    const { handle, project, canvas, page, probe, open } = fixture;
+    const { nodes } = await handle.store.getCanvas(project.id, canvas.id);
+    const url = 'https://files.tapnow.media/test.wav';
+    const assetPath = 'remote/test.wav';
+    const asset = { id: 'wav', kind: 'audio', relativePath: assetPath, name: 'test.wav', url, createdAt: project.createdAt } as const;
+    const wav = path.join(project.rootDir, templateMediaSource(asset)!.cachePath);
+    await mkdir(path.dirname(wav), { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=8000:d=8', wav]);
+    nodes.push({ id: 'sound', type: 'audio', position: { x: 550, y: 100 }, data: {
+      nodeType: 'audio', status: 'completed', label: 'Sound', outputAssets: [asset],
+    } });
+    const audio = { kind: 'audio', track: 'audio-vo', assetPath, sourceNodeId: 'sound', startSec: 0 } as const;
+    nodes[0].data.editorTimeline!.clips.push(
+      { ...audio, id: 'full', label: 'Full', durationSec: 4, trimEndSec: 4 },
+      { ...audio, id: 'trim', label: 'Trim', durationSec: 2, trimEndSec: 2 },
+    );
+    await handle.store.updateCanvas(project.id, canvas.id, { nodes });
+    probe.resolve();
+    await open();
+    await page.waitForSelector('.otv-ve-clip[title="Full (8.0s)"]');
+    assert.ok(await page.$('.otv-ve-clip[title="Trim (2.0s)"]'));
+  });
+
+  it('deletes the selected timeline clip without deleting its canvas node', async t => {
+    const fixture = await editorFixture(t);
+    if (!fixture) return;
+    const { handle, project, canvas, page, openCanvas, probe } = fixture;
+    probe.resolve();
+    await seedCaptions(fixture);
+    await openCanvas();
+    await page.locator(openEditor).click();
+    await page.waitForSelector(editorCard + '.selected');
+    await page.locator('::-p-aria(字幕[role="tab"]), ::-p-aria(Subtitles[role="tab"])').click();
+    await page.locator('.otv-ve-sub-cue-card').click();
+    await page.focus('#ve-sub-text');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Delete');
+    assert.equal(await page.$eval('#ve-sub-text', el => (el as HTMLTextAreaElement).value), 'irst captio');
+    await page.locator('.otv-ve-clip-video').click();
+    await page.waitForSelector('.otv-ve-clip-video.is-selected');
+    await page.focus('.otv-ve-clip-video');
+    await page.keyboard.press('Delete');
+    await page.waitForSelector('.otv-ve-clip-video', { hidden: true });
+    await page.keyboard.press('Backspace');
+    await page.locator('[data-testid="close-video-editor-btn"]').click();
+    await page.waitForSelector(workbench, { hidden: true });
+    const doc = await handle.store.getCanvas(project.id, canvas.id);
+    assert.deepEqual(doc.nodes.map(node => node.id), ['edit']);
+    assert.deepEqual(doc.nodes[0].data.editorTimeline?.clips, []);
+    assert.deepEqual(doc.nodes[0].data.editorTimeline?.subtitles.map(cue => cue.text), ['irst captio', 'Second caption']);
+  });
+
+  it('protects focused editor controls while canvas deletion and undo preserve the saved edit', async t => {
+    const fixture = await editorFixture(t);
+    if (!fixture) return;
+    const { handle, project, canvas, page, openCanvas, probe } = fixture;
+    probe.resolve();
+    await seedCaptions(fixture);
+    await openCanvas();
+    const readNodes = async () => (await handle.store.getCanvas(project.id, canvas.id)).nodes;
+    await page.locator(editorCard + ' .otv-node-eyebrow-title').click();
+    await page.waitForSelector(editorCard + '.selected');
+    for (const control of [openEditor, '[data-testid="dock-open-video-editor-btn"]']) {
+      await page.focus(control);
+      await page.keyboard.press('Delete');
+      await page.keyboard.press('Backspace');
+      assert.ok(await page.$(editorCard + '.selected'), control);
+    }
+    await page.focus(openEditor);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(workbench, { visible: true });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(workbench, { hidden: true });
+    const original = await readNodes();
+    assert.equal(original[0].data.editorTimeline?.clips.length, 1);
+    const saved = () => page.waitForResponse(response =>
+      response.request().method() === 'PUT' && response.url().endsWith('/canvases/' + canvas.id) && response.ok(),
+    );
+    for (const modifier of ['Control', 'Meta'] as const) {
+      await page.locator(editorCard + ' .otv-node-eyebrow-title').click();
+      const deleted = saved();
+      await page.keyboard.press('Delete');
+      await deleted;
+      assert.deepEqual(await readNodes(), []);
+      const restored = saved();
+      await page.keyboard.down(modifier);
+      await page.keyboard.press('z');
+      await page.keyboard.up(modifier);
+      await restored;
+      assert.deepEqual(await readNodes(), original);
+      await page.waitForSelector(editorCard);
+    }
+  });
 
   it('reports pending and failed writes and closes only after the last editor edit is acknowledged', async t => {
     let gate = Promise.withResolvers<void>();

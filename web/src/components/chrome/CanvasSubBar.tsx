@@ -1,14 +1,16 @@
+import { formatProgress } from '@/i18n/job-progress';
 import { ExportJobActions, exportStage } from '../common/ExportJobActions';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { BRAND } from '@shared/brand';
 import { canvasDisplayName } from '@shared/canvas-names';
 import { mediaLimitMessage } from '@shared/media-limit';
+import { isOpenDesignVideoDownloadError } from '@shared/video-download-error';
 import type { WorkflowJob } from '@shared/types';
 import { formatQueuedReason, pendingOrderNotice, queueCopy, videoOrders } from '../../i18n/video-orders';
 import { classifyNodeError } from '../../utils/monetization';
 import { displayNodeLabel } from '../../utils/nodeVisuals';
 import { PortalContainer } from '../../productRoot';
-import { formatUserError } from '../../utils/errorDisplay';
+import { imagineArtFailure, formatUserError } from '../../utils/errorDisplay';
 import { use, useEffect, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiArchiveStackLine from 'open-design-ui/icons/archive-stack-line';
@@ -42,7 +44,6 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { RenameCanvasDialog } from './RenameCanvasDialog';
 import { LazyStyle } from '../common/LazyStyle';
 import canvasSubbarCss from './canvas-subbar.css?inline';
-
 interface PendingCanvasDelete {
   projectId: string;
   canvasId: string;
@@ -52,7 +53,6 @@ interface PendingCanvasDelete {
   isActive: boolean;
   hasDuplicateName: boolean;
 }
-
 // Keep aligned 1-to-1 with @container canvas-subbar breakpoints in canvas-subbar.css.
 const SUBBAR_BP = {
   LABELS_MD: 1320,
@@ -63,7 +63,6 @@ const SUBBAR_BP = {
   COLLAPSE_UTILITIES: 580,
   ULTRA_NARROW: 460,
 } as const;
-
 const jobBadge: Partial<Record<WorkflowJob['status'], string>> = {
   running: 'otv-badge-cyan', completed: 'otv-badge-success', error: 'otv-badge-danger',
 };
@@ -252,19 +251,19 @@ export function CanvasSubBar({ hostChrome = false, inert = false }: { hostChrome
   };
   const formatJobMessage = (j: WorkflowJob): string | undefined => {
     if ((j.kind === 'stitch' || j.kind === 'export') && j.status !== 'error') return;
-    if (j.status === 'queued') return formatQueuedReason(j, isZh);
-    if (j.videoDispatch?.status === 'stopped') {
-      return videoCopy.stoppedDuringSubmit(j.videoDispatch.workspaceId || videoCopy.original);
-    }
+    if (j.status === 'queued') return formatQueuedReason(j, locale);
+    if (j.videoDispatch?.status === 'stopped') return videoCopy.stoppedDuringSubmit(j.videoDispatch.workspaceId || videoCopy.original);
     if (j.videoTask && j.status === 'cancelled') return videoCopy.stopped;
     const raw = j.status === 'error' ? (j.error || j.message) : j.message;
     if (!raw) return undefined;
+    if (imagineArtFailure(raw)) return formatUserError(raw, locale);
     if (j.status === 'error') {
       const code = classifyNodeError(raw);
       const friendly = code ? mediaLimitMessage(code, isZh) : undefined;
       if (friendly) return friendly;
+      if (isOpenDesignVideoDownloadError(raw)) return formatUserError(raw, locale);
     }
-    return raw;
+    return formatProgress(raw, locale);
   };
   const activeWorkflowJobs = jobs.filter(
     (j) => j.kind === 'workflow' && (j.status === 'running' || j.status === 'queued'),

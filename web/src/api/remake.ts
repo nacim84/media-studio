@@ -6,63 +6,21 @@ import type {
   AdaptSessionSummary,
   AdaptSuggestion,
   AdaptWorkflowResult,
-  RemakeCapabilities,
   RemakeCastMember,
-  RemakeDetectedRole,
-  RemakeFaceBox,
-  RemakeJob,
   RemakeLibraryItem,
   RemakeLibraryKind,
-  RemakeMode,
-  RemakeSample,
-  RemakeSession,
-  RemakeShotPatch,
-  RemakeShotState,
 } from '@shared/remake-types';
+import {
+  stripImageMetaFields,
+  stripImageSyncMetaFields,
+  withLegacyDraftFallback,
+} from '../../../shared/adapt-draft-meta.ts';
 import { ApiError, apiRequest } from './client';
 import { detectClientSurface, getTrackingRequestHeaders, shouldSuppressServerTracking } from '../tracking/tracert';
 
-export interface CreateRemakeSessionInput {
-  videoFile?: File;
-  actorPhotoFile?: File;
-  sampleId?: string;
-  videoUrl?: string;
-  mode?: RemakeMode;
-  actorPrompt?: string;
-  libraryItemId?: string;
-  storyPremise?: string;
-  customTweak?: string;
-  title?: string;
-  imageModel?: string;
-  videoModel?: string;
-  audioModel?: string;
-  startSec?: number;
-  endSec?: number;
-}
-
-export interface CreateRemakeSessionOptions {
+export interface AnalyzeReferenceOptions {
   /** Reports the multipart upload fraction (0–1) while the request body is sent. */
   onUploadProgress?: (fraction: number) => void;
-}
-
-export interface SwapRemakeActorInput {
-  actorPhotoFile?: File;
-  libraryItemId?: string;
-  actorPrompt?: string;
-  customTweak?: string;
-}
-
-export interface UpdateRemakeSessionInput {
-  mode?: RemakeMode;
-  storyPremise?: string;
-  customTweak?: string;
-  actorPrompt?: string;
-  voiceId?: string | null;
-  imageModel?: string;
-  videoModel?: string;
-  audioModel?: string;
-  /** Switches back to a lead that was already cast in this session. */
-  activeCastId?: string;
 }
 
 export interface GenerateRemakeCastInput {
@@ -70,39 +28,16 @@ export interface GenerateRemakeCastInput {
   name?: string;
   aspectRatio?: string;
   styleHint?: string;
+  imageProviderId?: string;
   imageModel?: string;
 }
 
 export interface GenerateRemakeCastResult {
   member: RemakeCastMember;
   item: RemakeLibraryItem;
+  providerId?: string;
+  model?: string;
   modelUsed: string;
-}
-
-export interface RemakeSessionResult {
-  session: RemakeSession;
-  job: RemakeJob | null;
-}
-
-export interface AddManualRoleInput {
-  shotIndex: number;
-  box: RemakeFaceBox;
-  label?: string;
-}
-
-export interface PatchRemakeRoleInput {
-  actorPhotoFile?: File;
-  libraryItemId?: string;
-  actorPrompt?: string;
-  /** Explicit null keeps the original person in the footage (restores the role). */
-  replacementCastId?: string | null;
-  label?: string;
-  shotIndices?: number[];
-}
-
-export interface RemakeRoleResult {
-  session: RemakeSession;
-  role: RemakeDetectedRole;
 }
 
 export interface AnalyzeReferenceRequest {
@@ -144,6 +79,7 @@ export interface AdaptLookupRequest {
 }
 
 export interface DraftAdaptScriptRequest {
+  locale?: string;
   videoModelMode?: 'auto' | 'fixed';
   analysisId: string;
   videoModel?: string;
@@ -163,6 +99,7 @@ export interface RegenerateSuggestionsRequest {
 export type AdaptAudioSyncMode = 'native' | 'tts';
 
 export interface BuildAdaptWorkflowRequest {
+  locale?: string;
   videoModelMode?: 'auto' | 'fixed';
   autoFilmReview?: boolean;
   autoRetake?: boolean;
@@ -175,6 +112,7 @@ export interface BuildAdaptWorkflowRequest {
   targetStyle?: string;
   shotCount?: number;
   aspectRatio?: '9:16' | '16:9' | '1:1';
+  imageProviderId?: string;
   imageModel?: string;
   videoModel?: string;
   audioModel?: string;
@@ -186,23 +124,6 @@ export interface BuildAdaptWorkflowRequest {
 export interface RemakeLibraryResult {
   items: RemakeLibraryItem[];
   total: number;
-}
-
-export interface RewriteRemakeStoryResult {
-  session: RemakeSession;
-  source: 'llm' | 'template';
-  warning?: string;
-}
-
-export interface PatchRemakeShotResult {
-  session: RemakeSession;
-  shot: RemakeShotState;
-}
-
-const SESSIONS_URL = '/api/remake/sessions';
-
-function sessionUrl(projectId: string, suffix = ''): string {
-  return `${SESSIONS_URL}/${encodeURIComponent(projectId)}${suffix}`;
 }
 
 function parseBody(text: string): unknown {
@@ -283,23 +204,13 @@ function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
   return out;
 }
 
-function normalizeResult(data: { session: RemakeSession; job?: RemakeJob | null }): RemakeSessionResult {
-  return { session: data.session, job: data.job ?? data.session.job ?? null };
+function isStrictInputError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 400 && remakeErrorCode(err) === 'INVALID_INPUT';
 }
 
 const adaptBase = '/api/remake/adapt';
 
 export const remakeApi = {
-  async getCapabilities(): Promise<RemakeCapabilities> {
-    const data = await request<{ capabilities: RemakeCapabilities }>('/api/remake/capabilities');
-    return data.capabilities;
-  },
-
-  async listSamples(): Promise<RemakeSample[]> {
-    const data = await request<{ samples: RemakeSample[] }>('/api/remake/samples');
-    return data.samples ?? [];
-  },
-
   async listLibrary(
     params: { kind?: RemakeLibraryKind; q?: string } = {},
     signal?: AbortSignal,
@@ -316,191 +227,14 @@ export const remakeApi = {
     return { items, total: data.total ?? items.length };
   },
 
-  generateCast(input: GenerateRemakeCastInput): Promise<GenerateRemakeCastResult> {
-    return postJson<GenerateRemakeCastResult>('/api/remake/cast/generate', compact({ ...input }));
-  },
-
-  async listSessions(): Promise<RemakeSession[]> {
-    const data = await request<{ sessions: RemakeSession[] }>(SESSIONS_URL);
-    return data.sessions ?? [];
-  },
-
-  async createSession(
-    input: CreateRemakeSessionInput,
-    options: CreateRemakeSessionOptions = {},
-  ): Promise<RemakeSessionResult> {
-    const fields = compact({
-      sampleId: input.sampleId,
-      videoUrl: input.videoUrl,
-      mode: input.mode,
-      actorPrompt: input.actorPrompt,
-      libraryItemId: input.libraryItemId,
-      storyPremise: input.storyPremise,
-      customTweak: input.customTweak,
-      title: input.title,
-      imageModel: input.imageModel,
-      videoModel: input.videoModel,
-      audioModel: input.audioModel,
-      startSec: input.startSec,
-      endSec: input.endSec,
-    });
-
-    if (input.videoFile || input.actorPhotoFile) {
-      const form = new FormData();
-      if (input.videoFile) form.append('video', input.videoFile);
-      if (input.actorPhotoFile) form.append('actorPhoto', input.actorPhotoFile);
-      for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
-      const data = await uploadForm<{ session: RemakeSession; job?: RemakeJob | null }>(
-        SESSIONS_URL,
-        form,
-        options.onUploadProgress,
-      );
-      return normalizeResult(data);
+  async generateCast(input: GenerateRemakeCastInput): Promise<GenerateRemakeCastResult> {
+    try {
+      return await postJson<GenerateRemakeCastResult>('/api/remake/cast/generate', compact({ ...input }));
+    } catch (err) {
+      if (!input.imageProviderId || !isStrictInputError(err)) throw err;
+      const { imageProviderId: _provider, ...legacy } = input;
+      return postJson<GenerateRemakeCastResult>('/api/remake/cast/generate', compact({ ...legacy }));
     }
-
-    return normalizeResult(
-      await postJson<{ session: RemakeSession; job?: RemakeJob | null }>(SESSIONS_URL, fields),
-    );
-  },
-
-  async getSession(projectId: string, signal?: AbortSignal): Promise<RemakeSession> {
-    const data = await request<{ session: RemakeSession }>(sessionUrl(projectId), { signal });
-    return data.session;
-  },
-
-  async updateSession(projectId: string, patch: UpdateRemakeSessionInput): Promise<RemakeSession> {
-    const data = await postJson<{ session: RemakeSession }>(sessionUrl(projectId), patch, 'PATCH');
-    return data.session;
-  },
-
-  async addManualRole(projectId: string, input: AddManualRoleInput): Promise<RemakeRoleResult> {
-    return postJson<RemakeRoleResult>(
-      sessionUrl(projectId, '/roles/manual'),
-      compact({ shotIndex: input.shotIndex, box: input.box, label: input.label }),
-    );
-  },
-
-  async patchRole(
-    projectId: string,
-    roleId: string,
-    input: PatchRemakeRoleInput,
-  ): Promise<RemakeRoleResult> {
-    const url = sessionUrl(projectId, `/roles/${encodeURIComponent(roleId)}`);
-    if (input.actorPhotoFile) {
-      const form = new FormData();
-      form.append('actorPhoto', input.actorPhotoFile);
-      if (input.label) form.append('label', input.label);
-      if (input.actorPrompt) form.append('actorPrompt', input.actorPrompt);
-      return request<RemakeRoleResult>(url, { method: 'PATCH', body: form });
-    }
-    return postJson<RemakeRoleResult>(
-      url,
-      compact({
-        libraryItemId: input.libraryItemId,
-        actorPrompt: input.actorPrompt,
-        replacementCastId: input.replacementCastId,
-        label: input.label,
-        shotIndices: input.shotIndices,
-      }),
-      'PATCH',
-    );
-  },
-
-  async mergeRoles(
-    projectId: string,
-    sourceRoleId: string,
-    targetRoleId: string,
-  ): Promise<RemakeSession> {
-    const data = await postJson<{ session: RemakeSession }>(sessionUrl(projectId, '/roles/merge'), {
-      sourceRoleId,
-      targetRoleId,
-    });
-    return data.session;
-  },
-
-  async deleteRole(projectId: string, roleId: string): Promise<RemakeSession> {
-    const data = await request<{ session: RemakeSession }>(
-      sessionUrl(projectId, `/roles/${encodeURIComponent(roleId)}`),
-      { method: 'DELETE' },
-    );
-    return data.session;
-  },
-
-  async swapActor(projectId: string, input: SwapRemakeActorInput): Promise<RemakeSession> {
-    const url = sessionUrl(projectId, '/swap-actor');
-    if (input.actorPhotoFile) {
-      const form = new FormData();
-      form.append('actorPhoto', input.actorPhotoFile);
-      if (input.actorPrompt) form.append('actorPrompt', input.actorPrompt);
-      if (input.customTweak) form.append('customTweak', input.customTweak);
-      const data = await request<{ session: RemakeSession }>(url, { method: 'POST', body: form });
-      return data.session;
-    }
-    const data = await postJson<{ session: RemakeSession }>(
-      url,
-      compact({
-        libraryItemId: input.libraryItemId,
-        actorPrompt: input.actorPrompt,
-        customTweak: input.customTweak,
-      }),
-    );
-    return data.session;
-  },
-
-  rewriteStory(
-    projectId: string,
-    input: { storyPremise: string; customTweak?: string },
-  ): Promise<RewriteRemakeStoryResult> {
-    return postJson<RewriteRemakeStoryResult>(sessionUrl(projectId, '/rewrite-story'), compact({ ...input }));
-  },
-
-  patchShot(projectId: string, index: number, patch: RemakeShotPatch): Promise<PatchRemakeShotResult> {
-    return postJson<PatchRemakeShotResult>(sessionUrl(projectId, `/shots/${index}`), patch, 'PATCH');
-  },
-
-  async generateKeyframes(
-    projectId: string,
-    opts: { shotIndex?: number; force?: boolean } = {},
-  ): Promise<RemakeSessionResult> {
-    return normalizeResult(
-      await postJson(sessionUrl(projectId, '/keyframes'), {
-        ...(typeof opts.shotIndex === 'number' ? { shotIndex: opts.shotIndex } : {}),
-        ...(opts.force ? { force: true } : {}),
-      }),
-    );
-  },
-
-  async audition(projectId: string, shotIndex?: number): Promise<RemakeSessionResult> {
-    return normalizeResult(
-      await postJson(
-        sessionUrl(projectId, '/audition'),
-        typeof shotIndex === 'number' ? { shotIndex } : {},
-      ),
-    );
-  },
-
-  async renderFull(projectId: string, opts: { force?: boolean } = {}): Promise<RemakeSessionResult> {
-    return normalizeResult(
-      await postJson(sessionUrl(projectId, '/render-full'), opts.force ? { force: true } : {}),
-    );
-  },
-
-  async pauseJob(projectId: string, jobId: string): Promise<RemakeSessionResult> {
-    return normalizeResult(
-      await postJson(sessionUrl(projectId, `/jobs/${encodeURIComponent(jobId)}/pause`), {}),
-    );
-  },
-
-  async resumeJob(projectId: string, jobId: string): Promise<RemakeSessionResult> {
-    return normalizeResult(
-      await postJson(sessionUrl(projectId, `/jobs/${encodeURIComponent(jobId)}/resume`), {}),
-    );
-  },
-
-  async cancelJob(projectId: string, jobId: string): Promise<RemakeSessionResult> {
-    return normalizeResult(
-      await postJson(sessionUrl(projectId, `/jobs/${encodeURIComponent(jobId)}/cancel`), {}),
-    );
   },
 
   async listAdaptSessions(): Promise<AdaptSessionSummary[]> {
@@ -534,11 +268,13 @@ export const remakeApi = {
   },
 
   async saveAdaptDraft(analysisId: string, draft: AdaptDraft): Promise<AdaptDraft> {
-    const data = await postJson<{ draft: AdaptDraft }>(
-      `/api/remake/adapt/${encodeURIComponent(analysisId)}/draft`,
-      draft as unknown as Record<string, unknown>,
-      'PATCH',
-    );
+    const url = `/api/remake/adapt/${encodeURIComponent(analysisId)}/draft`;
+    const data = await withLegacyDraftFallback(draft, isStrictInputError, (mode) => {
+      const payload = mode === 'full' ? draft
+        : mode === 'without-sync-meta' ? stripImageSyncMetaFields(draft)
+        : stripImageMetaFields(draft);
+      return postJson<{ draft: AdaptDraft }>(url, payload as unknown as Record<string, unknown>, 'PATCH');
+    });
     return data.draft;
   },
 
@@ -552,7 +288,7 @@ export const remakeApi = {
 
   async analyzeReference(
     input: AnalyzeReferenceRequest,
-    options?: CreateRemakeSessionOptions,
+    options?: AnalyzeReferenceOptions,
   ): Promise<AnalyzeReferenceResult> {
     if (input.videoFile) {
       const form = new FormData();
@@ -597,7 +333,12 @@ export const remakeApi = {
   },
 
   async replanAdaptDraft(input: { analysisId: string; runId: string; videoModel: string; draft: AdaptDraft }) {
-    const data = await postJson<{ draft: AdaptDraft }>('/api/remake/adapt/replan', input);
+    const data = await withLegacyDraftFallback(input.draft, isStrictInputError, (mode) => {
+      const draft = mode === 'full' ? input.draft
+        : mode === 'without-sync-meta' ? stripImageSyncMetaFields(input.draft)
+        : stripImageMetaFields(input.draft);
+      return postJson<{ draft: AdaptDraft }>('/api/remake/adapt/replan', { ...input, draft });
+    });
     return data.draft;
   },
 
@@ -618,33 +359,36 @@ export const remakeApi = {
   },
 
   async buildAdaptWorkflow(input: BuildAdaptWorkflowRequest): Promise<AdaptWorkflowResult> {
-    const data = await postJson<{ workflow: AdaptWorkflowResult }>(
-      '/api/remake/adapt/build-workflow',
-      compact(input as unknown as Record<string, unknown>),
+    const data = await withLegacyDraftFallback(
+      input.draft,
+      isStrictInputError,
+      (mode) => {
+        if (mode === 'full') {
+          return postJson<{ workflow: AdaptWorkflowResult }>(
+            '/api/remake/adapt/build-workflow',
+            compact(input as unknown as Record<string, unknown>),
+          );
+        }
+        if (mode === 'without-sync-meta') {
+          return postJson<{ workflow: AdaptWorkflowResult }>(
+            '/api/remake/adapt/build-workflow',
+            compact({
+              ...input,
+              ...(input.draft ? { draft: stripImageSyncMetaFields(input.draft) } : {}),
+            } as unknown as Record<string, unknown>),
+          );
+        }
+        const { imageProviderId: _provider, draft, ...rest } = input;
+        return postJson<{ workflow: AdaptWorkflowResult }>(
+          '/api/remake/adapt/build-workflow',
+          compact({ ...rest, ...(draft ? { draft: stripImageMetaFields(draft) } : {}) } as unknown as Record<string, unknown>),
+        );
+      },
+      input.imageProviderId !== undefined,
     );
     return data.workflow;
   },
 };
-
-// ---------------------------------------------------------------------------
-// Session view helpers shared by the remake components
-// ---------------------------------------------------------------------------
-
-/** Job states that still change on their own, so the client keeps polling. */
-export function isRemakeJobActive(job: RemakeJob | null | undefined): boolean {
-  if (!job) return false;
-  return (
-    job.status === 'queued' ||
-    job.status === 'running' ||
-    job.status === 'pausing' ||
-    job.status === 'cancelling'
-  );
-}
-
-/** A job that has not reached a terminal state blocks new generation requests. */
-export function isRemakeJobBlocking(job: RemakeJob | null | undefined): boolean {
-  return isRemakeJobActive(job) || job?.status === 'paused';
-}
 
 export function remakeErrorCode(err: unknown): string | null {
   if (!(err instanceof ApiError) || typeof err.body !== 'object' || err.body === null) return null;
@@ -656,50 +400,30 @@ export function remakeErrorCode(err: unknown): string | null {
  * Server messages are English only. `codeMessages` maps the stable error codes to
  * localized copy (plus a `network` entry for requests that never reached the server).
  */
+export function localizedRemakeError(
+  err: unknown,
+  codeMessages?: Readonly<Record<string, string>>,
+  networkFallback?: string,
+): string | undefined {
+  const code = remakeErrorCode(err);
+  if (code && codeMessages && Object.hasOwn(codeMessages, code)) return codeMessages[code];
+  const unreachable = (err instanceof ApiError && err.status === 0) || err instanceof TypeError;
+  return unreachable ? codeMessages?.network ?? networkFallback : undefined;
+}
+
 export function remakeErrorMessage(
   err: unknown,
   fallback: string,
   codeMessages?: Readonly<Record<string, string>>,
 ): string {
-  const code = remakeErrorCode(err);
-  if (code && codeMessages && Object.hasOwn(codeMessages, code)) return codeMessages[code];
-  const unreachable = (err instanceof ApiError && err.status === 0) || err instanceof TypeError;
-  if (unreachable) return codeMessages?.network ?? fallback;
+  const localized = localizedRemakeError(err, codeMessages, fallback);
+  if (localized !== undefined) return localized;
   if (err instanceof Error && err.message) return err.message;
   return fallback;
-}
-
-/**
- * Regenerated media keeps its URL, and the per-document image cache ignores HTTP
- * cache headers, so a changing key is the only way to show the new file.
- */
-export function withMediaKey(url: string | null | undefined, key: number | string): string | undefined {
-  if (!url) return undefined;
-  return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(String(key))}`;
 }
 
 export function formatCopy(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
     key in values ? String(values[key]) : match,
   );
-}
-
-export function formatTimecode(startSec: number, endSec: number): string {
-  return `${startSec.toFixed(1)}s–${endSec.toFixed(1)}s`;
-}
-
-export function formatClock(totalSec: number): string {
-  const safe = Number.isFinite(totalSec) && totalSec > 0 ? Math.floor(totalSec) : 0;
-  const hours = Math.floor(safe / 3600);
-  const minutes = Math.floor((safe % 3600) / 60);
-  const seconds = safe % 60;
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

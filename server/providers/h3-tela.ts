@@ -1,5 +1,13 @@
+import { localImageFetch } from './local-image.ts';
+import { downloadLocalImage, readLocalImageOutputs } from './local-image-output.ts';
+import { localModelCount } from './local-probe.ts';
+import { localResponseError } from './local-diagnostics.ts';
+import { localVideoJobState } from './local-video-job.ts';
+import { builtInVideoInputs } from './local-video-models.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ProviderConfig, ProviderTestResult } from '../../shared/types.ts';
+import { fetchLocalOutput } from './local-output-download.ts';
+import { readDirectVideoOutputs, readLocalVideoDownload, type LocalVideoJob } from './local-video-output.ts';
 import { buildProviderConnectionFailure, extractSafeEndpointTarget } from '../../shared/provider-errors.ts';
 
 export const DEFAULT_TELA_URL = 'http://127.0.0.1:8765';
@@ -17,6 +25,7 @@ export interface TelaMediaOutput {
 }
 
 export interface TelaVideoGenerationOptions {
+  deferCleanup?: (cleanup: () => Promise<void>) => void;
   baseUrl?: string;
   apiKey?: string;
   model: string;
@@ -29,6 +38,7 @@ export interface TelaVideoGenerationOptions {
   height: number;
   seed?: number;
   signal?: AbortSignal;
+  beforeDispatch?: () => Promise<void>;
   onProgress?: (status: string) => void | Promise<void>;
   resolveMedia: (
     input: string | Buffer,
@@ -74,17 +84,9 @@ interface TelaModelsResponse {
   data?: Array<{ id?: string; object?: string }>;
 }
 
-interface TelaVideoJobResponse {
-  id?: string;
-  status?: string;
+interface TelaVideoJobResponse extends LocalVideoJob {
   progress?: number;
   elapsed_s?: number;
-  url?: string;
-  video_url?: string;
-  output_url?: string;
-  outputs?: string[];
-  data?: Array<{ url?: string; b64_json?: string }>;
-  error?: unknown;
 }
 
 function buildHeaders(apiKey?: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -103,17 +105,7 @@ function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortS
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-export function isTelaEndpointUrl(rawUrl?: string): boolean {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.port === '8765';
-  } catch {
-    // fail-open: fall back to substring port check for partial/non-standard URL strings
-    return trimmed.toLowerCase().includes(':8765');
-  }
-}
+export { isTelaEndpointUrl } from '../../shared/local-video-engine.ts';
 
 export function normalizeTelaEndpoints(baseUrl?: string): { rootUrl: string; v1Url: string } {
   const trimmed = (baseUrl || DEFAULT_TELA_URL).trim().replace(/\/+$/, '') || DEFAULT_TELA_URL;
@@ -252,25 +244,21 @@ export async function testTelaConnection(
           return null;
         })) as TelaHealthResponse | null)
       : null;
-    const modelsJson = (await modelsRes.json().catch(() => {
-      // fail-open: /v1/models succeeded with 200; treat unreadable body as unknown count
-      return null;
-    })) as TelaModelsResponse | null;
-    const remoteCount = Array.isArray(modelsJson?.data) ? modelsJson.data.length : undefined;
+    const remoteCount = await localModelCount(modelsRes);
     const version = healthJson?.version || healthJson?.tela_version;
     const gpu = healthJson?.gpu || healthJson?.device;
     const meta = [
       version ? (version.startsWith('v') ? version : `v${version}`) : null,
       gpu || null,
-      remoteCount !== undefined ? `${remoteCount} checkpoints` : null,
+      `${remoteCount} checkpoints`,
     ]
       .filter(Boolean)
       .join(' · ');
 
     return {
       ok: true,
-      message: meta ? `Connected to Tela server (${meta})` : 'Connected to Tela server',
-      modelCount: Math.max(modelCount, remoteCount ?? 0),
+      message: `Connected to Tela server (${meta})`,
+      modelCount: Math.max(modelCount, remoteCount),
       latencyMs: Date.now() - startedAt,
     };
   } catch (err) {
@@ -299,8 +287,13 @@ export async function generateViaTelaVideo(
   const { rootUrl, v1Url } = normalizeTelaEndpoints(opts.baseUrl);
   const videosUrl = `${v1Url}/videos`;
 
-  const availableModels = await fetchTelaModelIds(v1Url, opts.apiKey, opts.signal);
-  const resolvedModel = pickTelaCheckpointId(availableModels, opts.model, 'video');
+  const { resolveVideoModel, submitLocalVideo, videoModelIds } = await import('./local-video-preflight.ts');
+  const availableModels = await videoModelIds(v1Url, buildHeaders(opts.apiKey), opts.signal);
+  // Tela can use Ref2VA for text-only jobs even when FL2VA is absent.
+  const resolvedModel = availableModels.includes(opts.model) ? opts.model
+    : pickTelaCheckpointId(availableModels, opts.model, 'video') ?? resolveVideoModel(availableModels, opts.model);
+  opts.signal?.throwIfAborted();
+  await opts.beforeDispatch?.();
   const duration = opts.duration ?? 5;
   const frames = Math.min(362, Math.max(5, Math.round(duration * 24)));
 
@@ -313,157 +306,127 @@ export async function generateViaTelaVideo(
     ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
   };
 
-  if (opts.image) {
-    payload.input_reference = await toDataUri(opts.image, 'first_frame.png', opts.resolveMedia, opts.signal);
+  const { variant, references } = builtInVideoInputs(opts, resolvedModel);
+  // Tela prepends input_reference to refs. Only first_frame pins the opening frame.
+  if (opts.image && !(variant === 'ref2va' && references.includes(opts.image))) {
+    const key = variant === 'fl2va' ? 'first_frame' : 'input_reference';
+    payload[key] = await toDataUri(opts.image, 'first_frame.png', opts.resolveMedia, opts.signal);
   }
   if (opts.lastImage) {
     payload.last_frame = await toDataUri(opts.lastImage, 'last_frame.png', opts.resolveMedia, opts.signal);
   }
-  if (opts.referenceImages?.length) {
+  if (references.length) {
     const refs: string[] = [];
-    for (let i = 0; i < opts.referenceImages.length; i++) {
-      refs.push(
-        await toDataUri(opts.referenceImages[i], `ref_${i + 1}.png`, opts.resolveMedia, opts.signal),
-      );
+    for (const [i, ref] of references.entries()) {
+      refs.push(await toDataUri(ref, `ref_${i + 1}.png`, opts.resolveMedia, opts.signal));
     }
     payload.refs = refs;
   }
 
   await opts.onProgress?.('Submitting video job to Tela server...');
-  const createRes = await fetch(videosUrl, {
+  const createRes = await submitLocalVideo(videosUrl, {
     method: 'POST',
     headers: buildHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
     signal: withTimeout(opts.signal, 60_000),
   });
-  if (!createRes.ok) {
-    const errText = await createRes.text().catch(() => {
-      // fail-open: response body is diagnostic-only when throwing HTTP error
-      return '';
-    });
-    throw new Error(`Tela /v1/videos failed (HTTP ${createRes.status}): ${errText.slice(0, 400)}`);
-  }
-
   let job = (await createRes.json()) as TelaVideoJobResponse;
   const jobId = job.id;
+  let phase: 'submit' | 'poll' = 'submit';
 
-  const extractDirectOutput = async (body: TelaVideoJobResponse): Promise<TelaMediaOutput[] | null> => {
-    if (Array.isArray(body.data) && body.data.length > 0) {
-      const outs: TelaMediaOutput[] = [];
-      for (const item of body.data) {
-        if (item.b64_json) {
-          outs.push({ buffer: Buffer.from(item.b64_json, 'base64'), mimeType: 'video/mp4' });
-        } else if (item.url) {
-          const resolvedUrl = new URL(item.url, `${rootUrl}/`).toString();
-          const dl = await fetch(resolvedUrl, {
-            headers: buildHeaders(opts.apiKey),
-            signal: withTimeout(opts.signal, 120_000),
-          });
-          if (!dl.ok) throw new Error(`Failed to download Tela video (${dl.status})`);
-          outs.push({
-            buffer: Buffer.from(await dl.arrayBuffer()),
-            mimeType: dl.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4',
-            sourceUrl: resolvedUrl,
-          });
-        }
-      }
-      if (outs.length > 0) return outs;
-    }
-    const singleUrl = body.url || body.video_url || body.output_url || body.outputs?.[0];
-    if (singleUrl) {
-      const resolvedUrl = new URL(singleUrl, `${rootUrl}/`).toString();
-      const dl = await fetch(resolvedUrl, {
+  const cleanupJob = async (id?: string, timeoutMs = 5_000) => {
+    // Keep completed jobs until the caller has saved every requested clip.
+    const remove = () => deleteJob(id, timeoutMs);
+    if (opts.deferCleanup) opts.deferCleanup(remove);
+    else await remove();
+  };
+
+  const deleteJob = async (id: string | undefined, timeoutMs: number) => {
+    if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..') return;
+    try {
+      const response = await fetch(`${videosUrl}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
         headers: buildHeaders(opts.apiKey),
-        signal: withTimeout(opts.signal, 120_000),
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'error',
       });
-      if (!dl.ok) throw new Error(`Failed to download Tela video (${dl.status})`);
-      return [
-        {
-          buffer: Buffer.from(await dl.arrayBuffer()),
-          mimeType: dl.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4',
-          sourceUrl: resolvedUrl,
-        },
-      ];
+      await response.body?.cancel();
+    } catch {
+      // fail-open: cleanup must not replace a successful download or the caller's cancellation.
     }
-    return null;
   };
-
-  const cleanupJob = async (id?: string) => {
-    if (!id) return;
-    await fetch(`${videosUrl}/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: buildHeaders(opts.apiKey),
-      signal: AbortSignal.timeout(5_000),
-    }).catch(() => undefined); // fail-open: temp file cleanup is best-effort after video download
-  };
-
-  const immediate = await extractDirectOutput(job);
-  if (immediate) {
-    await cleanupJob(jobId);
-    return { outputs: immediate, predictionId: jobId };
-  }
-
-  if (!jobId) {
-    throw new Error('Tela /v1/videos returned neither video outputs nor a job id');
-  }
 
   const deadline = Date.now() + 15 * 60_000;
   let pollDelayMs = 250;
 
-  while (Date.now() < deadline) {
-    if (opts.signal?.aborted) {
-      throw new Error('Tela video generation cancelled');
-    }
-
-    const status = (job.status || '').toLowerCase();
-    if (status === 'failed' || status === 'error' || status === 'cancelled') {
-      throw new Error(`Tela video job ${jobId} failed: ${JSON.stringify(job.error ?? job)}`);
-    }
-
-    if (status === 'completed' || status === 'succeeded' || status === 'done') {
-      const direct = await extractDirectOutput(job);
-      if (direct) {
+  while (true) {
+    // A final poll can return a terminal state just as the wait budget expires.
+    const state = localVideoJobState('Tela', job.status, phase);
+    if (state !== 'pending') {
+      const outputs = await readDirectVideoOutputs(job, 'Tela', rootUrl, opts.signal, (url, sameOrigin) => fetchLocalOutput(url, {
+        headers: buildHeaders(sameOrigin ? opts.apiKey : undefined),
+        signal: withTimeout(opts.signal, 120_000),
+      }));
+      if (outputs) {
         await cleanupJob(jobId);
-        return { outputs: direct, predictionId: jobId };
+        return { outputs, predictionId: jobId };
       }
+    }
+    if (!jobId) {
+      throw new Error('Tela /v1/videos returned neither video outputs nor a job id');
+    }
+    if (state === 'completed') {
+      opts.signal?.throwIfAborted();
       const contentUrl = `${videosUrl}/${encodeURIComponent(jobId)}/content`;
-      const contentRes = await fetch(contentUrl, {
+      const contentRes = await fetchLocalOutput(contentUrl, {
         method: 'GET',
         headers: buildHeaders(opts.apiKey),
         signal: withTimeout(opts.signal, 120_000),
       });
       if (!contentRes.ok) {
-        throw new Error(`Tela video content download failed (HTTP ${contentRes.status})`);
+        throw localResponseError(contentRes.status, `Tela video content download failed (HTTP ${contentRes.status})`, 'output');
       }
-      const buffer = Buffer.from(await contentRes.arrayBuffer());
-      const mimeType = contentRes.headers.get('content-type')?.split(';')[0]?.trim() || 'video/mp4';
+      const output = await readLocalVideoDownload(contentRes, contentUrl, opts.signal);
       await cleanupJob(jobId);
       return {
-        outputs: [{ buffer, mimeType, sourceUrl: contentUrl }],
+        outputs: [output],
         predictionId: jobId,
       };
     }
 
+    if (Date.now() >= deadline) break;
     const pct = typeof job.progress === 'number' && Number.isFinite(job.progress)
       ? ` ${Math.round(job.progress)}%`
       : '';
-    await opts.onProgress?.(`Tela rendering${pct} (${job.status || 'queued'})...`);
-    await delay(pollDelayMs, undefined, { signal: opts.signal }).catch(() => {
-      throw new Error('Tela video generation cancelled');
-    });
-    pollDelayMs = Math.min(1_200, Math.round(pollDelayMs * 1.5));
+    const status = typeof job.status === 'string' ? job.status.trim() : '';
+    let pollSignal = opts.signal;
+    try {
+      opts.signal?.throwIfAborted();
+      await opts.onProgress?.(`Tela rendering${pct} (${status || 'queued'})...`);
+      await delay(pollDelayMs, undefined, { signal: opts.signal });
+      pollDelayMs = Math.min(1_200, Math.round(pollDelayMs * 1.5));
 
-    const pollRes = await fetch(`${videosUrl}/${encodeURIComponent(jobId)}`, {
-      method: 'GET',
-      headers: buildHeaders(opts.apiKey, { Accept: 'application/json' }),
-      signal: withTimeout(opts.signal, 15_000),
-    });
-    if (!pollRes.ok) {
-      throw new Error(`Tela video poll failed (HTTP ${pollRes.status})`);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      pollSignal = withTimeout(opts.signal, Math.min(15_000, remaining));
+      const pollRes = await fetch(`${videosUrl}/${encodeURIComponent(jobId)}`, {
+        method: 'GET',
+        headers: buildHeaders(opts.apiKey, { Accept: 'application/json' }),
+        signal: pollSignal,
+      });
+      if (!pollRes.ok) {
+        throw localResponseError(pollRes.status, `Tela video poll failed (HTTP ${pollRes.status})`);
+      }
+      phase = 'poll';
+      job = (await pollRes.json()) as TelaVideoJobResponse;
+    } catch (error) {
+      // DELETE cancels a pending render. Leave completed jobs available if downloading fails.
+      if (pollSignal?.aborted) await deleteJob(jobId, 2_000);
+      throw error;
     }
-    job = (await pollRes.json()) as TelaVideoJobResponse;
   }
 
+  await deleteJob(jobId, 2_000);
   throw new Error(`Tela video job ${jobId} timed out`);
 }
 
@@ -498,41 +461,19 @@ export async function generateViaTelaImage(
   }
 
   await opts.onProgress?.(hasRefs ? 'Editing image via Tela server...' : 'Generating image via Tela server...');
-  const res = await fetch(endpoint, {
+  const res = await localImageFetch(endpoint, {
     method: 'POST',
     headers: buildHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
     signal: withTimeout(opts.signal, 120_000),
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => {
-      // fail-open: response body is diagnostic-only when throwing HTTP error
-      return '';
-    });
-    throw new Error(`Tela image request failed (HTTP ${res.status}): ${errText.slice(0, 300)}`);
-  }
 
-  const json = (await res.json()) as { data?: Array<{ b64_json?: string; url?: string }> };
-  const outputs: TelaMediaOutput[] = [];
-  for (const item of json.data ?? []) {
-    if (item.b64_json) {
-      outputs.push({ buffer: Buffer.from(item.b64_json, 'base64'), mimeType: 'image/png' });
-    } else if (item.url) {
-      const dlUrl = new URL(item.url, `${rootUrl}/`).toString();
-      const dl = await fetch(dlUrl, {
-        headers: buildHeaders(opts.apiKey),
-        signal: withTimeout(opts.signal, 60_000),
-      });
-      if (!dl.ok) throw new Error(`Failed to download Tela image (${dl.status})`);
-      outputs.push({
-        buffer: Buffer.from(await dl.arrayBuffer()),
-        mimeType: dl.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png',
-        sourceUrl: dlUrl,
-      });
-    }
-  }
-  if (!outputs.length) {
-    throw new Error('Tela image endpoint returned no images');
-  }
+  const outputs = await readLocalImageOutputs(res, url => {
+    const dlUrl = new URL(url, `${rootUrl}/`).toString();
+    return downloadLocalImage(dlUrl, {
+      headers: buildHeaders(opts.apiKey),
+      signal: withTimeout(opts.signal, 60_000),
+    }, 'Tela');
+  });
   return { outputs };
 }

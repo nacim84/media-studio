@@ -1,3 +1,5 @@
+import { TimelineStitchNotice } from '../../common/StitchNotice';
+import { timelineSources } from '@shared/stitch-sources';
 import { ExportCancel, downloadExport, exportStage } from '../../common/ExportJobActions';
 import { useI18n } from '../../../store/useI18n';
 import { PortalContainer } from '@/productRoot';
@@ -28,12 +30,11 @@ import { useWindowInsets } from '@/components/chrome/useWindowInsets';
 import { useAppStore } from '@/store/useAppStore';
 import { trackUiClick } from '@/tracking/tracert';
 import { displayNodeLabel, openMediaLightbox } from '@/utils/nodeVisuals';
-import { checkTimelineSources, missingClipMessage, timelineSourceKey } from './timelinePreflight';
+import { checkTimelineSources, computeExportSignature, missingClipMessage, timelineSourceKey, timelineStitchOptions } from './timelinePreflight';
 import { EditorInspector } from './EditorInspector';
 import { EditorPreviewMonitor } from './EditorPreviewMonitor';
 import { EditorTimeline, type EditorSelection } from './EditorTimeline';
 import {
-  buildExportTimeline,
   buildInitialTimelineFromCanvas,
   clampNum,
   computeActualContentEndSec,
@@ -78,39 +79,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
     tag === 'SELECT' ||
     target.isContentEditable
   );
-}
-
-/** Stable JSON signature of every timeline field that affects rendered output. */
-function computeExportSignature(t: EditorTimelineState): string {
-  return JSON.stringify({
-    aspectRatio: t.aspectRatio,
-    resolution: t.resolution,
-    fps: t.fps,
-    keepClipAudio: t.keepClipAudio,
-    burnSubtitles: t.burnSubtitles,
-    defaultSubtitleStyle: t.defaultSubtitleStyle,
-    clips: t.clips.map((c) => ({
-      id: c.id,
-      track: c.track,
-      kind: c.kind,
-      assetPath: c.assetPath,
-      sourceProjectId: c.sourceProjectId,
-      startSec: c.startSec,
-      durationSec: c.durationSec,
-      trimStartSec: c.trimStartSec,
-      trimEndSec: c.trimEndSec,
-      speed: c.speed,
-      volume: c.volume,
-      muted: c.muted,
-      brightness: c.brightness,
-      contrast: c.contrast,
-      saturation: c.saturation,
-      filterPreset: c.filterPreset,
-      transitionIn: c.transitionIn,
-      transitionDurationSec: c.transitionDurationSec,
-    })),
-    subtitles: t.subtitles,
-  });
 }
 
 function sanitizeDownloadFilename(label: string, fallback?: string): string {
@@ -158,6 +126,9 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
     if (editorNode?.data.editorTimeline) {
       return editorNode.data.editorTimeline;
     }
+    if (modal?.kind === 'video-editor' && modal.nodeId === effectiveNodeId && modal.initialTimeline) {
+      return modal.initialTimeline;
+    }
     return buildInitialTimelineFromCanvas(effectiveNodeId, canvas, activeProjectId);
   });
   const [durations] = useState(() => createDurationReconciler(timeline.clips));
@@ -201,10 +172,12 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
     }
   }, [activeProjectId, refreshProjectAssets]);
 
-  // Persist timeline edits to EditorNode in canvas store
+  // Metadata probes must not turn an unedited, audio-only preview into a saved timeline.
+  const hasSavedTimeline = useRef(Boolean(editorNode?.data.editorTimeline));
   const persistTimelineToNode = useCallback(
     (next: EditorTimelineState) => {
       if (!effectiveNodeId) return;
+      hasSavedTimeline.current = true;
       updateNode(effectiveNodeId, {
         editorTimeline: next, aspectRatio: next.aspectRatio, resolution: next.resolution, fps: next.fps,
       });
@@ -218,23 +191,19 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
   const [missingSources, setMissingSources] = useState<ReadonlySet<string>>(() => new Set());
   const sourceSignature = useMemo(() => JSON.stringify([...new Set(timeline.clips.map(sourceKey))].sort()),
     [timeline.clips, sourceKey]);
-  const sourceCheck = useRef<AbortController | null>(null);
-  const checkSources = useCallback(async () => {
-    sourceCheck.current?.abort();
-    const controller = new AbortController();
-    sourceCheck.current = controller;
-    const { missing, affected } = await checkTimelineSources(activeProjectId, timelineRef.current, controller.signal);
+  const checkSources = React.useEffectEvent(async (signal: AbortSignal) => {
+    const { missing } = await checkTimelineSources(activeProjectId, timelineRef.current, signal, canvas);
     setMissingSources(missing);
-    return affected;
-  }, [activeProjectId]);
+  });
 
   // Check unique files on open and when sources change, not on every trim or drag.
   useEffect(() => {
-    void checkSources().catch(() => {
+    const controller = new AbortController();
+    void checkSources(controller.signal).catch(() => {
       // Export retries the check and reports connectivity errors.
     });
-    return () => sourceCheck.current?.abort();
-  }, [checkSources, sourceSignature]);
+    return () => controller.abort();
+  }, [sourceSignature, canvas?.id]);
 
   const missingClipIds = useMemo(() => new Set(timeline.clips
     .filter(clip => missingSources.has(sourceKey(clip))).map(clip => clip.id)),
@@ -245,7 +214,7 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
   useEffect(() => {
     if (!activeProjectId) return;
     const candidates = timelineRef.current.clips.filter(
-      c => (c.kind === 'video' || c.kind === 'audio') && c.assetPath && c.sourceDurationSec === undefined,
+      c => (c.kind === 'video' || c.kind === 'audio') && c.assetPath && !c.assetPath.startsWith('remote/') && c.sourceDurationSec === undefined,
     );
     if (!candidates.length) return;
     const initial = new Map(candidates.map(clip => [clip.id, sourceKey(clip)]));
@@ -272,22 +241,16 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
       const next = { ...latest, clips };
       timelineRef.current = next;
       setTimeline(next);
-      persistTimelineToNode(next);
+      if (hasSavedTimeline.current) persistTimelineToNode(next);
     })();
     return () => {
       cancelled = true;
     };
   }, [activeProjectId, durations, persistTimelineToNode, sourceKey]);
 
-  // Persist initial auto-assembled timeline once if node had no editorTimeline yet
-  const didInitialSaveRef = useRef(false);
   useEffect(() => {
-    if (didInitialSaveRef.current || !effectiveNodeId) return;
-    didInitialSaveRef.current = true;
-    if (!editorNode?.data.editorTimeline) {
-      persistTimelineToNode(timeline);
-    }
-  }, [effectiveNodeId, editorNode?.data.editorTimeline, persistTimelineToNode, timeline]);
+    if (!hasSavedTimeline.current && !timelineSources(timeline).blocked) persistTimelineToNode(timeline);
+  }, [persistTimelineToNode, timeline]);
 
   const handleChangeTimeline = useCallback(
     (next: EditorTimelineState, recordHistory = true) => {
@@ -344,10 +307,12 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
       const rounded = roundSec(durationSec);
       const latest = timelineRef.current;
       const target = latest.clips.find((c) => c.id === clipId);
-      if (!target || target.kind !== 'video' || target.sourceDurationSec !== undefined) return;
+      if (!target || target.sourceDurationSec !== undefined) return;
+      // Local audio is probed separately. Template placeholders have no probeable file until preview.
+      if (target.kind === 'audio' && !target.assetPath.startsWith('remote/')) return;
       const key = sourceKey(target);
       const nextClips = durations.reconcile(latest.clips, c =>
-        c.kind === 'video' && c.sourceDurationSec === undefined &&
+        c.kind === target.kind && c.sourceDurationSec === undefined &&
         (c.id === clipId || (target.assetPath && sourceKey(c) === key))
           ? rounded
           : undefined,
@@ -355,7 +320,7 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
       const nextTimeline = { ...latest, clips: nextClips };
       timelineRef.current = nextTimeline;
       setTimeline(nextTimeline);
-      persistTimelineToNode(nextTimeline);
+      if (hasSavedTimeline.current) persistTimelineToNode(nextTimeline);
     },
     [durations, persistTimelineToNode, sourceKey],
   );
@@ -440,15 +405,15 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
       }
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selection?.kind === 'clip') {
-          e.preventDefault();
+        e.stopPropagation();
+        if (!selection || document.querySelector('.otv-lightbox-backdrop')) return;
+        e.preventDefault();
+        if (selection.kind === 'clip') {
           handleChangeTimeline(
             { ...timeline, clips: timeline.clips.filter((c) => c.id !== selection.id) },
             true,
           );
-          setSelection(null);
-        } else if (selection?.kind === 'subtitle') {
-          e.preventDefault();
+        } else {
           handleChangeTimeline(
             {
               ...timeline,
@@ -456,8 +421,8 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
             },
             true,
           );
-          setSelection(null);
         }
+        setSelection(null);
         return;
       }
 
@@ -567,7 +532,7 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
       return;
     }
     let probedDuration = asset.durationSec && asset.durationSec > 0 ? asset.durationSec : undefined;
-    if (activeProjectId && asset.relativePath && (asset.kind === 'video' || asset.kind === 'audio')) {
+    if (activeProjectId && asset.relativePath && !asset.relativePath.startsWith('remote/') && (asset.kind === 'video' || asset.kind === 'audio')) {
       try {
         const probe = await api.probeMedia(asset.sourceProjectId || activeProjectId, asset.relativePath);
         if (probe.durationSec > 0) {
@@ -731,16 +696,9 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
 
   const nodeTitle = (editorNode && displayNodeLabel(editorNode.data)) || (isZh ? '多轨剪辑器' : 'Video Editor');
 
+  const { clips: videoClips, blocked: noVisuals } = timelineSources(timeline);
   const handleRenderExport = async () => {
-    const videoClips = timeline.clips.filter((c) => c.track === 'video');
-    if (videoClips.length === 0) {
-      pushToast(
-        isZh ? '请先添加至少一个视频或图片片段到时间线' : 'Add at least one video or image clip first',
-        'error',
-      );
-      return;
-    }
-
+    if (noVisuals) return;
     const currentSignature = computeExportSignature(timeline);
     trackUiClick('video_editor', 'render_export', {
       clip_count: videoClips.length,
@@ -751,7 +709,7 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
     setCheckingSources(true);
     let affected: EditorTimelineClip[];
     try {
-      const checked = await checkTimelineSources(activeProjectId, timeline, AbortSignal.timeout(60_000));
+      const checked = await checkTimelineSources(activeProjectId, timeline, AbortSignal.timeout(60_000), canvas);
       affected = checked.affected;
       setMissingSources(checked.missing);
     } catch (error) {
@@ -780,15 +738,8 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
     setJobId(undefined);
     setSubmitting(true);
     try {
-      const exportTimeline = buildExportTimeline(timeline);
       const asset = await stitchCanvas({
-        nodeId: effectiveNodeId,
-        timeline: exportTimeline,
-        aspectRatio: timeline.aspectRatio,
-        resolution: timeline.resolution,
-        fps: timeline.fps,
-        keepClipAudio: timeline.keepClipAudio,
-        burnSubtitles: exportTimeline.burnSubtitles,
+        ...timelineStitchOptions(effectiveNodeId, timeline),
         silentToast: true, downloadName: sanitizeDownloadFilename(nodeTitle),
       }, j => setJobId(j.id));
 
@@ -922,7 +873,8 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
             variant="primary"
             size="sm"
             loading={checkingSources || rendering}
-            disabled={checkingSources || rendering}
+            disabled={checkingSources || rendering || noVisuals}
+            title={noVisuals ? exportTask.timeline : undefined}
             icon={rendering ? undefined : <RiDownload2Line size={14} aria-hidden="true" />}
             onClick={() => void handleRenderExport()}
             data-testid="render-export-btn"
@@ -987,6 +939,7 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
 
             <TabsPanel value="canvas" className="otv-ve-bin-panel">
               <div className="otv-ve-bin-scroll">
+                {noVisuals && <TimelineStitchNotice editorId={effectiveNodeId} onClose={requestClose} />}
                 {canvasMediaEntries.length === 0 ? (
                   <div className="otv-ve-bin-empty">
                     <RiStackLine size={22} aria-hidden="true" />
@@ -1262,6 +1215,7 @@ export const VideoEditorWorkbench: React.FC<VideoEditorWorkbenchProps> = ({ node
         {/* Center Preview Monitor */}
         <main className="otv-ve-center">
           <EditorPreviewMonitor
+            canvas={canvas}
             timeline={timeline}
             projectId={activeProjectId}
             playhead={playhead}

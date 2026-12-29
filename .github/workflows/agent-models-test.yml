@@ -1,85 +1,25 @@
 name: Agent models
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - 'server/agents/**'
-      - 'server/providers/**'
-      - 'server/projects/account-models.ts'
-      - 'server/index.ts'
-      - 'shared/agent-*'
-      - 'shared/model-*'
-      - 'shared/types.ts'
-      - 'web/src/components/agent/**'
-      - 'web/src/components/settings/**'
-      - 'web/src/platform/**'
-      - 'web/src/store/useAppStore.ts'
-      - 'web/src/store/agentSend.ts'
-      - 'tests/agent-models/**'
-      - 'tests/agents/**'
-      - 'tests/helpers/browser.ts'
-      - 'tests/agent-stream-ui.test.ts'
-      - 'tests/pi-*.test.ts'
-      - 'scripts/test-*.mjs'
-      - 'package*.json'
-      - 'tsconfig*.json'
-      - '.github/workflows/agent-models-test.yml'
-      - '.github/actions/setup-test-browser/**'
-      - '!**/*.md'
-  push:
-    branches: [main]
-    paths:
-      - 'server/agents/**'
-      - 'server/providers/**'
-      - 'server/projects/account-models.ts'
-      - 'server/index.ts'
-      - 'shared/agent-*'
-      - 'shared/model-*'
-      - 'shared/types.ts'
-      - 'web/src/components/agent/**'
-      - 'web/src/components/settings/**'
-      - 'web/src/platform/**'
-      - 'web/src/store/useAppStore.ts'
-      - 'web/src/store/agentSend.ts'
-      - 'tests/agent-models/**'
-      - 'tests/agents/**'
-      - 'tests/helpers/browser.ts'
-      - 'tests/agent-stream-ui.test.ts'
-      - 'tests/pi-*.test.ts'
-      - 'scripts/test-*.mjs'
-      - 'package*.json'
-      - 'tsconfig*.json'
-      - '.github/workflows/agent-models-test.yml'
-      - '.github/actions/setup-test-browser/**'
-      - '!**/*.md'
   schedule:
     - cron: '23 4 * * *'
   workflow_dispatch:
 
 concurrency:
-  group: agent-models-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: agent-models-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   test:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     strategy:
       fail-fast: false
       matrix:
-        # PRs: Linux only. Pushes to main: Linux + Windows. macOS runners are scarce
-        # (jobs get cancelled before starting under capacity pressure), so macOS
-        # runs only on the nightly schedule and manual dispatch.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || github.event_name == 'push' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
-    runs-on: >-
-      ${{
-        matrix.os == 'ubuntu-latest' && 'blacksmith-4vcpu-ubuntu-2404' ||
-        matrix.os == 'macos-latest' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'opentv-macos-arm64' || 'macos-latest') ||
-        matrix.os
-      }}
+        # PRs and the merge queue run these on Linux and Windows in ci.yml.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os == 'macos-latest' && 'opentv-macos-arm64' || matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,6 +41,7 @@ jobs:
       - uses: ./.github/actions/setup-test-browser
         if: runner.os == 'Linux'
       - name: Test agent models with a temporary home
+        shell: bash
         env:
           OPENTV_TEST_ARTIFACTS: ${{ runner.temp }}/test-results
           OPENTV_TEST_CONCURRENCY: ${{ runner.os == 'Linux' && '4' || '' }}
@@ -128,6 +69,11 @@ jobs:
           NO_PROXY: localhost,127.0.0.1,[::1]
         run: |
           node -e "for (const name of ['HOME','APPDATA','LOCALAPPDATA','XDG_CONFIG_HOME','AMR_HOME']) require('node:fs').mkdirSync(process.env[name], { recursive: true })"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            for attempt in 1 2 3; do
+              node --test --test-name-pattern="DSH cancellation wins" tests/agents/local-model-launch.test.ts
+            done
+          fi
           node scripts/test-offline.mjs --agents
       - name: Report offline test history
         if: ${{ !cancelled() }}

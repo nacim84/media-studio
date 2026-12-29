@@ -68,16 +68,18 @@ export function startDiagnostics(options: {
         'sentry[tags][release_channel]': channel, 'sentry[tags][incident_id]': id,
         'sentry[tags][host_platform]': process.platform, 'sentry[tags][host_arch]': process.arch,
         'sentry[tags][shell_version]': version,
+        'sentry[tags][product_domain]': 'opentv', 'sentry[tags][app]': 'desktop',
       },
     });
   } catch { logger.log('main', 'warn', 'crashpad_unavailable'); }
+  let gpuInfo: ReturnType<typeof import('./gpu-snapshot.ts').gpuContext>;
   let gpu: ReturnType<typeof import('./gpu-snapshot.ts').gpuSnapshot> | undefined;
   const reporter = createReporter({
     // Persist pre-ready faults immediately. Let Chromium choose the system proxy
     // or DIRECT for the ingest URL, including per-host PAC and bypass rules.
     ready: app.whenReady(),
     transport: (url, init) => session.defaultSession.fetch(url, init),
-    gpu: () => gpu,
+    gpu: () => gpuInfo,
     dsn, version, channel, dir: path.join(logs, 'sentry'), ids,
     allowed: () => gate?.isDiagnosticsActive() === true, hasDump: time => dumps(crashDumps).some(d => d.time >= time),
   });
@@ -113,7 +115,9 @@ export function startDiagnostics(options: {
       marker = { incidentId: id, role, reason, timestamp: new Date().toISOString() };
       logger.state('crash-marker.json', marker);
     }
-    reporter.capture(role, reason, fault, id, fatal);
+    const localOnly = reason === 'unhandled_rejection' && role === 'renderer' &&
+      (error as { localOnly?: unknown } | null)?.localOnly === true;
+    reporter.capture(role, reason, fault, id, fatal, localOnly);
   }
 
   function showMessage(message: MessageBoxOptions, win = options.window()) {
@@ -127,13 +131,11 @@ export function startDiagnostics(options: {
     const t = nativeStrings[language];
     try {
       const snapshot = marker;
-      const shipIt = process.platform === 'darwin' ? path.join(app.getPath('home'), 'Library', 'Caches',
-        channel === 'stable' ? 'io.opentv.desktop.ShipIt' : 'io.opentv.desktop.candidate.ShipIt', 'ShipIt_stderr.log') : undefined;
       const { saveDiagnostics } = await import('./diagnostic-export.ts');
       await saveDiagnostics({
-        shipIt, logs, crashDumps, incidentId: snapshot?.incidentId ?? id, version, channel, gpu, marker: snapshot,
+        logs, crashDumps, incidentId: snapshot?.incidentId ?? id, version, channel, gpu, marker: snapshot,
       }, {
-        locale: language, cancel: t.cancel, parent, window: options.window, dialog, confirm: showMessage,
+        home: () => app.getPath('home'), locale: language, cancel: t.cancel, parent, window: options.window, dialog, confirm: showMessage,
         archive: () => options.archive(client),
       });
     } catch {
@@ -229,6 +231,7 @@ export function startDiagnostics(options: {
   }
   return {
     logger, incidentId: id, exportArchive, openLogs, endSession,
+    get sessionEnded() { return ended; },
     sidecar: {
       logger,
       ready() {
@@ -277,7 +280,7 @@ export function startDiagnostics(options: {
       void import('./diagnostic-monitor.ts').then(({ startMonitor }) => {
         if (ended || options.stopping()) return;
         stability = startMonitor(app, powerMonitor, logger, channel === 'stable' ? options.tracker : undefined,
-          gate, reporter, id, snapshot => { gpu = snapshot; });
+          gate, reporter, id, (snapshot, context) => { gpu = snapshot; gpuInfo = context; });
       }).catch(() => logger.log('main', 'warn', 'stability_monitor_unavailable'));
     },
     async startupFailed(error: unknown) {

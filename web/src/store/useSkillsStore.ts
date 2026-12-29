@@ -1,15 +1,17 @@
+import type { SkillImportInput } from '@shared/skill-authoring';
+import { ApiError } from '../api/job-poll';
+import { getTranslations } from '../i18n';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import {
   publicSkillTrackingId,
   type SkillCatalogSourceInfo,
-  type SkillCategory,
-  type SkillExecutionBoundary,
+  type SkillDetail,
   type SkillInstallTargetInfo,
-  type SkillMediaType,
   type SkillRecord,
 } from '@shared/skill-catalog';
 import {
   deleteSkill,
+  getSkillDetail,
   importSkill,
   installAllSkillsToHost,
   installSkillToHost,
@@ -33,16 +35,9 @@ export interface SkillsState {
   refreshSkills: () => Promise<void>;
   syncSkills: () => Promise<void>;
   toggleSkillEnabled: (id: string, enabled: boolean) => Promise<SkillRecord | undefined>;
-  installSkill: (id: string, host?: string, force?: boolean) => Promise<boolean>;
+  installSkill: (id: string, host?: string, force?: boolean) => Promise<boolean | SkillDetail>;
   installAllSkills: (host?: string, force?: boolean) => Promise<number>;
-  importCustomSkill: (input: {
-    sourceDir: string;
-    id?: string;
-    category?: SkillCategory;
-    mediaType?: SkillMediaType;
-    executionBoundary?: SkillExecutionBoundary;
-    force?: boolean;
-  }) => Promise<SkillRecord | undefined>;
+  importCustomSkill: (input: SkillImportInput) => Promise<SkillRecord | undefined>;
   deleteCustomSkill: (id: string) => Promise<boolean>;
   mountSkillForComposer: (id: string, source: 'marketplace' | 'home_slash' | 'agent_slash') => void;
   clearPendingSkills: () => void;
@@ -153,12 +148,28 @@ function createSkillsStore(
           scope: 'single',
         });
         await get().refreshSkills();
+        if (res.backupDirectory) {
+          pushToast(`${getTranslations(appStore.getState().locale).skillCatalog.backup} ${res.backupDirectory}`, 'success');
+          return true;
+        }
         pushToast(
           isZh() ? `已安装到 ${res.skillsDirectory}` : `Installed to ${res.skillsDirectory}`,
           'success',
         );
         return true;
       } catch (err) {
+        if (!force && !signal.aborted && err instanceof ApiError && err.status === 409 &&
+            (err.body as { code?: string } | undefined)?.code === 'SKILL_OWNERSHIP_CONFLICT') {
+          try {
+            const detail = await getSkillDetail(id);
+            if (signal.aborted) return false;
+            set(state => ({ skills: state.skills.map(s => s.id === id ? detail : s) }));
+            return detail;
+          } catch (refreshError) {
+            pushToast(refreshError instanceof Error ? refreshError.message : err.message, 'error');
+            return false;
+          }
+        }
         pushToast(err instanceof Error ? err.message : 'Install failed', 'error');
         return false;
       }
@@ -195,16 +206,19 @@ function createSkillsStore(
           skills: [...state.skills.filter((s) => s.id !== imported.id), imported],
           skillsLoaded: true,
         }));
-        trackUiClick('skill_marketplace', 'import_custom_skill', {
+        const creating = 'draft' in input;
+        trackUiClick('skill_marketplace', creating ? 'create_custom_skill' : 'import_custom_skill', {
           category: imported.category,
           file_count: imported.files.length,
         });
         pushToast(
-          isZh() ? `已导入「${imported.titleZh}」` : `Imported "${imported.titleEn}"`,
+          creating ? getTranslations(appStore.getState().locale).skillAuthor.saved
+            : isZh() ? `已导入「${imported.titleZh}」` : `Imported "${imported.titleEn}"`,
           'success',
         );
         return imported;
       } catch (err) {
+        if ('draft' in input) throw err; // The editor keeps the draft and shows the error in the dialog.
         pushToast(err instanceof Error ? err.message : 'Import failed', 'error');
         return undefined;
       }

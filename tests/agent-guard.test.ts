@@ -1,19 +1,24 @@
+import { checkMcpSaveFailure, checkNativeRecovery } from './helpers/mcp-save-failure.ts';
+import { turnLanguage } from '../server/agents/turn-language.ts';
+import { creationCases, mockSystemLanguage } from './helpers/creation-locales.ts';
 import { answerAppConfirmation } from './helpers/app-confirmation.ts';
 import { launchBrowser } from './helpers/browser.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import fs, { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { buildLocalCliInvocation, SessionProviderMismatchError } from '../server/agents/runtime.ts';
 import { createOpenTvAgentTools } from '../server/agents/pi-tools.ts';
 import { BUILTIN_WORKFLOW_TEMPLATES } from '../server/projects/templates.ts';
-import { TurnGuard } from '../server/agents/turn-guard.ts';
+import { computeStructuralCanvasRevision, TurnGuard } from '../server/agents/turn-guard.ts';
 import { workflowPreflight } from '../server/agents/turn-policy.ts';
 import { createServer } from './fixtures/server.ts';
+import { RUNTIME_SESSIONS } from '../server/projects/session-files.ts';
 import { eventBus } from '../server/events.ts';
 import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
+import { OpenDesignMediaError } from '../server/providers/opendesign.ts';
 import { ApiError, pollJob } from '../web/src/api/job-poll.ts';
 import { loadLocalEnvOnce, type TextGenerationRequest } from '../server/providers/store.ts';
 import type { AgentExecutionMode, AgentExplicitSettings, AgentMessage } from '../shared/types.ts';
@@ -22,7 +27,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-guard-'));
   loadLocalEnvOnce(home);
   const env = process.env;
-  process.env = { HOME: home, USERPROFILE: home, OPENTV_HOME: home, OPENTV_TELEMETRY: '0', OPENTV_PI_AGENT: '0', PATH: home };
+  process.env = { HOME: home, USERPROFILE: home, TEMP: home, TMP: home, TMPDIR: home, OPENTV_HOME: home, OPENTV_TELEMETRY: '0', OPENTV_PI_AGENT: '0', PATH: home };
   const server = await createServer({
     projectsDir: home, configPath: path.join(home, 'config.json'), enableWatcher: false, writeRuntimeState: false,
     templatesPath: path.join(home, 'templates.json'),
@@ -416,8 +421,9 @@ test('OPEND-7137 Studio shows a creation receipt and previews only text, preserv
     assert.match(await page.$eval('[data-testid="agent-canvas-scope"]', item => item.textContent), /仅修改画布/);
     await page.click('button[data-composer-mode="auto"]');
     assert.match(await answerAppConfirmation(page, 'cancel'), /生成媒体/);
-    assert.match(await page.$eval('[data-testid="agent-canvas-scope"]', item => item.textContent), /仅修改画布/);
-    await page.click('.otv-composer-settings-btn');
+    // The confirmation dismisses the settings popover. Read the persistent composer instead.
+    await page.waitForSelector('[data-testid="agent-canvas-scope"]', { hidden: true });
+    assert.equal(await page.$eval('.otv-agent-composer-box', item => item.getAttribute('data-composer-mode')), 'canvas-only');
     await page.click('[data-testid="preview-task"]');
     assert.equal(await draft(), '');
     assert.equal(await page.$eval('.otv-agent-task-preview', item => item.textContent), '调整镜头');
@@ -511,7 +517,7 @@ test('a missing or unreadable target canvas rejects the draft before it reaches 
 });
 
 test('hosted and standalone Studio requests keep MCP bound to the listening server', { timeout: 10_000 }, async t => {
-  const { server, providers, projectId, session, canvasId } = await fixture(t);
+  const { server, providers, projectId, canvasId } = await fixture(t);
   const { url } = await server.listen(0, '127.0.0.1');
   const root = '/projects/' + projectId + '/agent/sessions/';
   const post = (path: string, content: string) => server.app.request(path, {
@@ -522,6 +528,8 @@ test('hosted and standalone Studio requests keep MCP bound to the listening serv
   const runtime = server.agentRuntime as unknown as { runLocalCliTurn: typeof server.agentRuntime['runLocalCliTurn'] };
   const cli = t.mock.method(runtime, 'runLocalCliTurn', async () => {});
   for (const prefix of ['/api', '/api/opentv']) {
+    // Reusing a session would let the next /messages call drain the previous prefix's queued message.
+    const session = await server.agentRuntime.createSession(projectId, { agentId: 'opentv-native', modelId: 'test' });
     const base = prefix + root;
     assert.equal((await post(base + session.id + '/messages?wait=1', 'hello')).status, 200);
     const next = await server.agentRuntime.createSession(projectId, { agentId: 'codex', canvasId });
@@ -876,6 +884,30 @@ test('an active native agent turn blocks update readiness independently of workf
   assert.deepEqual(await readiness(), { idle: true });
 });
 
+test('a saved numeric request ID does not block the queue or match a string stop', { timeout: 15_000 }, async t => {
+  const { server, providers, store, projectId, session, canvasId } = await fixture(t);
+  const runtime = server.agentRuntime;
+  t.mock.method(providers, 'generateText', async () => ({ content: 'ok', toolCalls: [] }));
+  const queued = (id: string, requestId: number | string) => ({
+    id, requestId, content: id, canvasId, createdAt: 1, updatedAt: 1,
+  });
+  const file = path.join(store.projectsRoot, projectId, RUNTIME_SESSIONS, session.id + '.json');
+  await writeFile(file, JSON.stringify({
+    ...session, queuedMessages: [queued('first', 123), queued('cancel', '123'), queued('second', 'next')],
+  }));
+  const stopped = await runtime.stopSession(projectId, session.id, '123');
+  assert.deepEqual(stopped?.queuedMessages?.map(q => q.id), ['first', 'second']);
+
+  const drained = Promise.withResolvers<void>();
+  t.after(runtime.subscribeSession(projectId, session.id, s => {
+    if (s.state === 'idle' && !s.queuedMessages?.length) drained.resolve();
+  }));
+  await runtime.sendQueuedMessageNow(projectId, session.id, 'first');
+  await drained.promise;
+  const after = await runtime.getSession(projectId, session.id);
+  assert.deepEqual(after?.messages.filter(m => m.role === 'user').map(m => m.content), ['first', 'second']);
+});
+
 test('an enqueue accepted during turn completion is drained after its session edit finishes', async t => {
   const { server, providers, store, projectId, session } = await fixture(t);
   const runtime = server.agentRuntime;
@@ -1044,6 +1076,60 @@ test('native carries forward only its own write revision and refuses a concurren
   assert.deepEqual((await store.getCanvas(projectId, canvasId)).nodes.map(n => n.data.prompt), ['one', 'outside']);
 });
 
+for (const scenario of ['unchanged', 'moved', 'interrupted'] as const) {
+  test(`native get_canvas recovers after metadata failure (${scenario})`, async t => {
+    const { bind, server, session, store, canvas } = await fixture(t);
+    const guard = bind('auto');
+    await checkNativeRecovery(t, scenario, store, canvas, (name, args) =>
+      server.agentRuntime.executeNativeTool(session, name, args, guard));
+  });
+}
+
+for (const failedWrite of ['canvas', 'project'] as const) {
+  test(`MCP respects the canvas replacement boundary when the ${failedWrite} write fails`, async t => {
+    const { bind, mcp, store, canvas } = await fixture(t);
+    const guard = bind('auto');
+    const update = (prompt: string) => mcp(guard, 'update_node', { nodeId: 'two', prompt });
+    await checkMcpSaveFailure(t, failedWrite, store, canvas, guard, update);
+  });
+
+  test(`stage cleanup tracks only committed changes when the ${failedWrite} write fails`, async t => {
+    const { bind, mcp, store, projectId, canvasId } = await fixture(t);
+    const { canvas } = await store.addNode(projectId, canvasId, { id: 'stage', type: 'stage3d', data: { prompt: 'legacy' } });
+    const guard = new TurnGuard({
+      ...bind('auto').binding, revision: canvas.revision!,
+      structuralRevision: computeStructuralCanvasRevision(canvas),
+      nonTransientRevision: computeStructuralCanvasRevision(canvas, { ignoreLayout: false }),
+    }, 'stage');
+    const project = await store.getProject(projectId);
+    const target = path.join(project.rootDir, failedWrite === 'canvas' ? project.canvases[0]!.file : 'project.json');
+    const failure = Object.assign(new Error('write failed'), { code: 'ENOSPC' });
+    const rename = fs.rename;
+    const mock = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (to === target) throw failure;
+      await rename(from, to);
+    });
+    await assert.rejects(guard.consumeStagePrompt(store, canvas, 'stage', 'legacy'), error => error === failure);
+    mock.mock.restore();
+    assert.equal(guard.hasPendingWrite(), false);
+    const saved = await store.getCanvas(projectId, canvasId);
+    const committed = failedWrite === 'project';
+    assert.equal(saved.nodes.find(n => n.id === 'stage')?.data.prompt, committed ? '' : 'legacy');
+    const baseline = guard.binding.revision;
+
+    // Only the committed cleanup makes restoring the original prompt a structural edit.
+    const position = { x: 400, y: 300 };
+    await store.updateNode(projectId, canvasId, 'stage', { position, data: { prompt: 'legacy' } });
+    const result = await mcp(guard, 'update_node', { nodeId: 'stage', prompt: 'agent' });
+    const stage = (await store.getCanvas(projectId, canvasId)).nodes.find(n => n.id === 'stage');
+    assert.equal(stage?.data.prompt, committed ? 'legacy' : 'agent');
+    assert.deepEqual(stage?.position, position);
+    assert.equal(Boolean(result.isError), committed);
+    assert.equal(guard.revisionConflict, committed);
+    assert.equal(baseline, saved.revision);
+  });
+}
+
 test('a queued stage brief waits for an in-flight tool and preserves its canvas write', async t => {
   const { bind, store, projectId, canvasId } = await fixture(t);
   const { canvas } = await store.addNode(projectId, canvasId, { id: 'stage', type: 'stage3d', data: { prompt: 'legacy' } });
@@ -1092,6 +1178,55 @@ test('MCP advances only queued baselines from its own canvas and chain of commit
   assert.equal(queue[0].expectedRevision, canvas.revision);
   guard.advanceQueue({ projectId, queuedMessages: queue });
   assert.deepEqual(queue.map(q => q.expectedRevision), [last, last, canvas.revision, 'stale']);
+});
+
+test('Agent MCP balance failures omit required credits from tool results and progress but preserve download errors', async t => {
+  const { server, bind, mcp } = await fixture(t);
+  const balance = new OpenDesignMediaError('image', 402, 'Required credits: 395.');
+  const download = new OpenDesignMediaError('video', 402, 'Download failed', undefined, undefined, 'download');
+  let failure = balance;
+  const fail = async () => { throw failure; };
+  t.mock.method(server.executor, 'runNode', fail);
+  t.mock.method(server.executor, 'runWorkflow', fail);
+  for (const [tool, args] of [['run_node', { nodeId: 'two' }], ['run_workflow', { nodeIds: ['two'] }]] as const) {
+    for (failure of [balance, download]) {
+      const turn = bind('auto', 'selected');
+      const record = t.mock.method(turn.progress, 'recordToolFailure');
+      const result = await mcp(turn, tool, args);
+      const expected = failure === balance ? 'Insufficient workspace credits. No charge.' : download.message;
+      assert.equal(result.isError, true);
+      assert.equal(result.content[0].text, expected);
+      assert.equal(result.structuredContent?.error, expected);
+      assert.deepEqual(record.mock.calls[0].arguments, ['opentv_' + tool, expected]);
+      assert.match(balance.message, /Required credits: 395/);
+    }
+  }
+});
+
+test('native Agent balance failures omit required credits from the timeline and model feedback', async t => {
+  const { providers, server, send, canvas } = await fixture(t);
+  const requests: TextGenerationRequest[] = [];
+  t.mock.method(providers, 'generateText', async (request: TextGenerationRequest) => {
+    requests.push(request);
+    if (requests.length > 1) return { modelId: 'test', content: 'done', toolCalls: [] };
+    return { modelId: 'test', content: '', toolCalls: [{
+      id: 'run', type: 'function', function: { name: 'run_workflow', arguments: JSON.stringify({ nodeIds: ['two'] }) },
+    }] };
+  });
+  t.mock.method(server.executor, 'runWorkflow', async () => {
+    throw new OpenDesignMediaError('video', 402, 'Required credits: 395.');
+  });
+  const response = await send({
+    content: 'Run workflow', explicitSettings: { executionScope: 'selected' }, expectedRevision: canvas.revision,
+  });
+  const { session } = await response.json();
+  const event = session.messages.find((message: AgentMessage) => message.toolEvent?.tool === 'run_workflow')?.toolEvent;
+  assert.equal(event?.status, 'failed');
+  const feedback = requests[1].messages.findLast(message => message.role === 'tool');
+  for (const output of [event.summary, event.outputPreview, feedback?.content]) {
+    assert.match(output, /Insufficient workspace credits/);
+    assert.doesNotMatch(output, /395|required credits/i);
+  }
 });
 
 test('MCP checks scope, mode, selected target, paid route and replay independent of model arguments', async t => {
@@ -1274,3 +1409,91 @@ test('all selectable CLI adapters carry structured user data and a scoped MCP en
     } else assert.ok(cli.args.at(-1)?.includes(turn));
   }
 });
+
+test('native fallback creation tools use the active turn locale', async t => {
+  const { server, providers, send, store, projectId, canvasId, session } = await fixture(t);
+  const runtime = server.agentRuntime;
+  t.mock.method(providers, 'generateText', async (request: TextGenerationRequest) => {
+    if (request.responseFormat) return { modelId: 'test', content: JSON.stringify({
+      entities: [{ name: 'Kai', kind: 'character' }], shots: [{ scene: 'Rain' }],
+    }) };
+    await runtime.executeNativeTool(session, 'add_node', { type: 'director', prompt: 'Rain' });
+    await runtime.executeNativeTool(session, 'extract_entities', { text: 'Kai', createCharacterNodes: true });
+    for (const id of ['single', 'batch']) {
+      await store.addNode(projectId, canvasId, { id, type: 'script', data: { prompt: 'Rain' } });
+    }
+    await runtime.executeNativeTool(session, 'run_node', { nodeId: 'single' });
+    await runtime.executeNativeTool(session, 'run_workflow', { nodeIds: ['batch'] });
+    return { modelId: 'test', content: 'ok' };
+  });
+  const response = await send({ content: 'Add a director and character views', locale: 'ja-JP', selectedNodeIds: [] });
+  assert.equal(response.status, 200);
+  const { nodes } = await store.getCanvas(projectId, canvasId);
+  assert.deepEqual(nodes.slice(2, 4).map(n => n.data.label), ['AI監督', 'キャラクター三面図 · Kai']);
+  assert.deepEqual(nodes.slice(4).map(n => n.data.scriptShots?.[0].title), ['カット 1', 'カット 1']);
+});
+
+for (const { id, preference, system, locale, director, shot, views } of creationCases) {
+  test('scoped CLI Agent MCP prefers the turn over the request header ' + id, async t => {
+    mockSystemLanguage(t, system);
+    const { server, providers, send, projectId, canvasId, store } = await fixture(t);
+    if (preference) await providers.updateUserSettings({ locale: preference });
+    const runtime = server.agentRuntime;
+    const session = await runtime.createSession(projectId, { agentId: 'codex', canvasId });
+    const cli = runtime as unknown as { runLocalCliTurn: typeof runtime['runLocalCliTurn'] };
+    let result;
+    t.mock.method(cli, 'runLocalCliTurn', async (...args: Parameters<typeof cli.runLocalCliTurn>) => {
+      const url = new URL(args[4]);
+      const response = await server.app.request(url.pathname + url.search, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'accept-language': 'ja-JP' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+          params: { name: 'opentv_add_node', arguments: { projectId, canvasId, type: 'director' } } }),
+      });
+      result = await response.json();
+    });
+    assert.equal((await send({ content: 'Add a director', locale, selectedNodeIds: [] }, session.id)).status, 200);
+    assert.equal((await store.getCanvas(projectId, canvasId)).nodes.at(-1)?.data.label, director, JSON.stringify(result));
+  });
+
+  test('native creation tools ' + id, async t => {
+    mockSystemLanguage(t, system);
+    const { server, providers, send, store, projectId, canvasId, session } = await templateFixture(t);
+    if (preference) await providers.updateUserSettings({ locale: preference });
+    const call = (tool: string, args: Record<string, unknown>) => server.agentRuntime.executeNativeTool(session, tool, args);
+    let templateId = '';
+    t.mock.method(providers, 'generateText', async (request: TextGenerationRequest) => {
+      if (request.responseFormat) return { modelId: 'test', content: JSON.stringify({
+        entities: [{ name: 'Kai', kind: 'character' }], shots: [{ scene: 'Rain' }],
+      }) };
+      await call('create_canvas_node', { type: 'director' });
+      await call('create_canvas_node', { type: 'director', title: 'Night train' });
+      await call('add_node', { type: 'director' });
+      await call('extract_entities', { text: 'Kai', createCharacterNodes: true });
+      for (const id of ['single', 'batch']) {
+        await store.addNode(projectId, canvasId, { id, type: 'script', data: { prompt: 'Rain' } });
+      }
+      await call('run_node', { nodeId: 'single' });
+      await call('run_workflow', { nodeIds: ['batch'] });
+      await call('batch_build_workflow', { nodes: [{ type: 'director' }, { type: 'director', label: 'Night train' }] });
+      await call('create_story_entity', { kind: 'prop', name: '', description: 'Train' });
+      const created = await call('instantiate_template', { templateId: 'tpl-short-drama-9x16' }) as { canvasId: string };
+      templateId = created.canvasId;
+      return { modelId: 'test', content: 'ok' };
+    });
+    assert.equal((await send({ selectedNodeIds: [] })).status, 200);
+    const { nodes } = await store.getCanvas(projectId, canvasId);
+    await t.test('create_canvas_node', () => assert.deepEqual(nodes.slice(2, 4).map(n => n.data.label), [director, 'Night train']));
+    await t.test('add_node', () => assert.equal(nodes[4].data.label, director));
+    await t.test('extract_entities', () => assert.equal(nodes[5].data.label, views + ' · Kai'));
+    await t.test('run_node', () => assert.equal(nodes[6].data.scriptShots?.[0].title, shot + ' 1'));
+    await t.test('run_workflow', () => assert.equal(nodes[7].data.scriptShots?.[0].title, shot + ' 1'));
+    await t.test('batch_build_workflow', () => assert.deepEqual(nodes.slice(8).map(n => n.data.label), [director, 'Night train']));
+    await t.test('create_story_entity', async () => {
+      assert.equal((await store.getProject(projectId)).entities?.at(-1)?.name, turnLanguage(locale).copy.untitled);
+    });
+    await t.test('instantiate_template', async () => {
+      const graph = await store.getCanvas(projectId, templateId);
+      assert.equal(graph.nodes.find(n => n.type === 'director')?.data.label, director);
+    });
+  });
+}

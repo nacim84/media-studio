@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { childCompileCache } from './fixtures/compile-cache.ts';
 import { liveCases } from '../scripts/test-live-exclusions.mjs';
 
 function sandbox(t: TestContext) {
@@ -39,6 +40,123 @@ function sandbox(t: TestContext) {
   };
 }
 
+test('isolated child environments inherit only the offline compile cache setting', () => {
+  const settings = { OPENTV_TEST_MODE: '1', NODE_COMPILE_CACHE: 'cache', HOME: 'private', NODE_OPTIONS: '--trace-warnings' };
+  assert.deepEqual(childCompileCache(settings), { NODE_COMPILE_CACHE: 'cache' });
+  assert.deepEqual(childCompileCache({ ...settings, OPENTV_TEST_MODE: '0' }), {});
+  assert.deepEqual(childCompileCache({ ...settings, NODE_DISABLE_COMPILE_CACHE: '1' }), {});
+  assert.deepEqual(childCompileCache({ ...settings, NODE_V8_COVERAGE: 'coverage' }), {});
+});
+
+test('the Node pool shares a temporary compile cache across files and removes it after a failure', t => {
+  const box = sandbox(t);
+  for (const key of ['NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE', 'NODE_V8_COVERAGE']) {
+    Reflect.deleteProperty(box.env, key);
+  }
+  for (const name of ['one', 'two']) {
+    box.fixture(name, `
+      assert.ok(process.env.NODE_COMPILE_CACHE);
+      assert.ok(existsSync(process.env.NODE_COMPILE_CACHE));
+      appendFileSync('directories', process.env.NODE_COMPILE_CACHE + '\\n');
+      if ('${name}' === 'two') assert.fail('exercising cleanup');
+    `);
+  }
+  const result = box.run();
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /exercising cleanup/);
+  const directories = readFileSync(join(box.cwd, 'directories'), 'utf8').trim().split('\n');
+  assert.equal(directories.length, 2);
+  assert.equal(directories[0], directories[1]);
+  assert.equal(existsSync(directories[0]), false);
+});
+
+test('the offline runner preserves an explicit cache and respects opt-out and coverage runs', t => {
+  const box = sandbox(t);
+  for (const key of ['NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE', 'NODE_V8_COVERAGE']) {
+    Reflect.deleteProperty(box.env, key);
+  }
+  const cache = join(box.cwd, 'explicit cache');
+  mkdirSync(cache);
+  Object.assign(box.env, { NODE_COMPILE_CACHE: cache });
+  box.fixture('configured', `assert.equal(process.env.NODE_COMPILE_CACHE, ${JSON.stringify(cache)});`);
+  const configured = box.run();
+  assert.equal(configured.status, 0, configured.stdout + configured.stderr);
+  assert.ok(existsSync(cache));
+  Reflect.deleteProperty(box.env, 'NODE_COMPILE_CACHE');
+  box.fixture('configured', 'assert.equal(process.env.NODE_COMPILE_CACHE, undefined);');
+  for (const [key, value] of [['NODE_DISABLE_COMPILE_CACHE', '1'], ['NODE_V8_COVERAGE', join(box.cwd, 'coverage')]]) {
+    Object.assign(box.env, { [key]: value });
+    const result = box.run();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    Reflect.deleteProperty(box.env, key);
+  }
+});
+
+test('the Node pool starts listed long files first and never runs live cases', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_CONCURRENCY: '1' });
+  mkdirSync(join(box.cwd, 'tests/agent-models'));
+  const live = liveCases.map(pattern => pattern.slice(1) + ' fixture');
+  for (const name of ['aaa', 'account-text']) {
+    writeFileSync(join(box.cwd, 'tests/agent-models', name + '.test.ts'), `
+      import { test } from 'node:test';
+      import { appendFileSync } from 'node:fs';
+      appendFileSync('order', '${name} ');
+      for (const title of ${JSON.stringify(live)}) test(title, () => appendFileSync('live', title));
+    `);
+  }
+  const result = box.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(readFileSync(join(box.cwd, 'order'), 'utf8'), 'account-text aaa ');
+  assert.equal(existsSync(join(box.cwd, 'live')), false);
+  assert.match(readFileSync(join(box.cwd, 'artifacts/node.tap'), 'utf8'), /^# fail 0$/m);
+});
+
+test('the Node pool flags a file that exits successfully without a summary', t => {
+  const box = sandbox(t);
+  box.fixture('complete', '');
+  box.fixture('incomplete', 'process.exit(0);');
+  const result = box.run();
+  assert.equal(result.status, 0);
+  assert.match(result.stderr, /::warning::Incomplete Node test report: tests\/agents\/incomplete\.test\.ts/);
+  assert.doesNotMatch(result.stderr, /\/complete\.test\.ts/);
+});
+
+test('the Node pool reports completed cases and the last failure despite an open handle', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '10000' });
+  writeFileSync(join(box.cwd, 'tests/agents/bulk.test.ts'), `
+    import { test } from 'node:test';
+    import { appendFileSync } from 'node:fs';
+    setInterval(() => {}, 1000);
+    for (let i = 1; i <= 4000; i++) {
+      test('case-' + i, () => {
+        appendFileSync('completed', i + '\\n');
+        if (i === 4000) throw new Error('last case failed');
+      });
+    }
+  `);
+  const result = box.run();
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stderr, /Incomplete Node test report/);
+  const completed = readFileSync(join(box.cwd, 'completed'), 'utf8').trim().split('\n');
+  assert.equal(completed.length, 4000);
+  const tap = readFileSync(join(box.cwd, 'artifacts/node.tap'), 'utf8');
+  assert.match(tap, /^not ok \d+ - case-4000$/m);
+  const reported = Array.from(tap.matchAll(/^(?:not )?ok \d+ - case-(\d+)$/gm), match => match[1]);
+  assert.deepEqual(reported, completed);
+});
+
+test('a hung Node file is stopped and fails the run', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '2000' });
+  writeFileSync(join(box.cwd, 'tests/agents/hung.test.ts'),
+    `import { test } from 'node:test'; test('hung', () => new Promise(() => { setInterval(() => {}, 1000); }));`);
+  const result = box.run();
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /timed out after 2000ms/);
+});
+
 test('browser files are excluded from Node and partitioned exactly once, including fixture launches', t => {
   const box = sandbox(t);
   box.fixture('node', '');
@@ -68,6 +186,35 @@ test('isolated retries report recovered files and never re-run healthy siblings'
   assert.equal(box.attempts('crash'), 2);
   assert.equal(box.attempts('healthy'), 1);
   assert.match(readFileSync(box.summary, 'utf8'), /FLAKY tests\/agents\/crash.test.ts/);
+});
+
+test('a browser worker reports the last crash and every result on the isolated retry', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '10000' });
+  writeFileSync(join(box.cwd, 'tests/agents/browser-bulk.test.ts'), `
+    // launchBrowser
+    import { test } from 'node:test';
+    import { appendFileSync, existsSync } from 'node:fs';
+    const first = !existsSync('browser-bulk');
+    appendFileSync('browser-bulk', 'x');
+    setInterval(() => {}, 1000);
+    for (let i = 1; i <= 4000; i++) {
+      test('case-' + i, () => {
+        if (first && i === 4000) throw new Error('Page crashed!');
+      });
+    }
+  `);
+  const result = box.run();
+  assert.equal(box.attempts('browser-bulk'), 2, 'the last failure should trigger one retry');
+  assert.equal(result.status, 0, result.stderr);
+  const expected = Array.from({ length: 4000 }, (_, index) => String(index + 1));
+  for (const group of ['browser', 'retry-0']) {
+    const tap = readFileSync(join(box.env.OPENTV_TEST_ARTIFACTS, group + '.tap'), 'utf8');
+    const ids = Array.from(tap.matchAll(/^(?:not )?ok \d+ - case-(\d+)$/gm), match => match[1]);
+    assert.deepEqual(ids, expected, group);
+    if (group === 'browser') assert.match(tap, /^not ok \d+ - case-4000$/m);
+    else assert.match(tap, /^ok \d+ - case-4000$/m);
+  }
 });
 
 test('persistent startup failures stop after one retry, assertions and selector timeouts get none', t => {

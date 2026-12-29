@@ -15,11 +15,11 @@ import {
   MissingProviderCredentialsError,
   ModelUnavailableError,
   NoAccountModelError,
-  ProviderService,
+  ProviderService, rawProcessEnv,
 } from '../server/providers/store.ts';
 import { extractProjectEntities } from '../server/projects/entities.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
-import { interactiveTools, requiredFields, type InputSchema } from './interactive-mcp.test.ts';
+import { interactiveTools, requiredFields, type InputSchema } from './interactive-mcp.test.ts'; import { validateCanvasTools } from './mcp-validate-canvas.test.ts';
 import { mockVela } from './fixtures/mock-vela.ts';
 import { makeValidPng } from './fixtures/media.ts';
 import { BRAND, CURRENT_MAC_HELPER, LEGACY_MAC_HELPERS, DISPLAY_NAMES } from '../shared/brand.ts';
@@ -103,7 +103,7 @@ const publishedTools = {
   opentv_import_asset: ['position.x', 'position.y', 'projectId'],
   opentv_inspect_media: [],
   opentv_instantiate_template: ['templateId'],
-  ...interactiveTools,
+  ...interactiveTools, ...validateCanvasTools,
   opentv_list_assets: ['projectId'],
   opentv_list_canvases: ['projectId'],
   opentv_list_jobs: [],
@@ -252,14 +252,14 @@ exec sleep 30
     });
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const results: unknown[] = [];
-    await startLogin({ onFinish: ({ outcome, error }) => results.push({ outcome, error }) });
+    await startLogin({ onFinish: ({ outcome, error, diagnostics }) => results.push({ outcome, error, source: diagnostics?.auth_stop_source }) });
     assert.ok(isLoginPending());
     t.mock.timers.tick(299_999);
     assert.ok(isLoginPending());
     t.mock.timers.tick(1);
     assert.equal(isLoginPending(), false);
     cancelPendingLogin();
-    assert.deepEqual(results, [{ outcome: 'timeout', error: 'timeout' }]);
+    assert.deepEqual(results, [{ outcome: 'timeout', error: 'timeout', source: 'login_deadline' }]);
   });
 
   for (const transport of ['stdio', 'http'] as const) {
@@ -275,7 +275,7 @@ exec sleep 30
         OPENTV_HOME: home, HOME: home, AMR_HOME: home, XDG_DATA_HOME: home,
         OPENTV_CONFIG_PATH: configPath, OPENTV_VELA_BIN: vela, OPENTV_TELEMETRY: '0',
         OPENTV_PROJECTS_DIR: path.join(home, 'projects'), OPENTV_SERVER_URL: 'http://127.0.0.1:1',
-        ATLASCLOUD_API_KEY: '', FAL_API_KEY: '', WAVESPEED_API_KEY: '', OPENROUTER_API_KEY: '',
+        ATLASCLOUD_API_KEY: '', FAL_API_KEY: '', WAVESPEED_API_KEY: '', IMAGINE_API_KEY: '', OPENROUTER_API_KEY: '',
         OPENAI_API_KEY: '', GEMINI_API_KEY: '', DEEPSEEK_API_KEY: '', OPENAI_COMPATIBLE_API_KEY: '',
         LANG: 'en_US.UTF-8',
       };
@@ -342,7 +342,7 @@ exec sleep 30
           const { error } = await call('opentv_account_login', true);
           assert.match(error, /vela/);
           assert.equal(/Timed out|超时/.test(error), scenario === 'silent');
-          assert.equal((await status()).pending, false);
+          assert.deepEqual(await status(), { signedIn: false, mode: 'none', pending: false, loginError: scenario === 'silent' ? 'timeout' : scenario === 'rejected' ? 'invalid_authorization_url' : 'runtime' });
           await assertStopped();
           await rm(path.join(home, scenario));
         }
@@ -609,8 +609,8 @@ exec sleep 30
         assert.equal(sync.status, 200);
         assert.equal((await sync.json() as { job: WorkflowJob }).job.status, 'completed');
       }
-      assert.deepEqual(await poll(url, await submit(canvasPath + '/stitch'), 'error'), { exportOptions: {} });
-
+      const stitchFailure = await poll(url, await submit(canvasPath + '/stitch'), 'error');
+      assert.deepEqual(stitchFailure, { exportOptions: {}, status: 400, code: 'node_validation_error', reason: 'editor_missing_media' });
       for (const [operation, payload] of [
         ['build', { code: 'box()' }],
         ['render', { glbRelativePath: 'assets/3d/missing.glb' }],
@@ -3087,7 +3087,7 @@ if (args.at(-1).includes('FAIL')) {
       OPENTV_VELA_BIN: process.env.OPENTV_VELA_BIN,
       ATLASCLOUD_API_KEY: process.env.ATLASCLOUD_API_KEY,
       FAL_API_KEY: process.env.FAL_API_KEY,
-      WAVESPEED_API_KEY: process.env.WAVESPEED_API_KEY,
+      WAVESPEED_API_KEY: process.env.WAVESPEED_API_KEY, IMAGINE_API_KEY: rawProcessEnv().IMAGINE_API_KEY,
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
       OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
       GEMINI_API_KEY: process.env.GEMINI_API_KEY,
@@ -3110,7 +3110,7 @@ if (args.at(-1).includes('FAIL')) {
     process.env.OPENTV_VELA_BIN = path.join(tmpRoot, 'nonexistent-vela');
     delete process.env.ATLASCLOUD_API_KEY;
     delete process.env.FAL_API_KEY;
-    delete process.env.WAVESPEED_API_KEY;
+    delete process.env.WAVESPEED_API_KEY; delete rawProcessEnv().IMAGINE_API_KEY;
     delete process.env.OPENAI_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
     delete process.env.GEMINI_API_KEY;

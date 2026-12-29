@@ -1,4 +1,6 @@
 import { buildAssetUrl, isExternalAssetUrl, localAssetLocation, timelineThumbnailUrl } from '../../../../../shared/asset-urls.ts';
+import { incomingTransition, transitionDurationSec } from '../../../../../shared/editor-transition.ts';
+import { isTemplateMedia } from '../../../../../shared/media-refs.ts';
 import type {
   AspectRatio,
   AssetRef,
@@ -31,7 +33,6 @@ export function resolveMediaTrack(
   return 'audio-vo';
 }
 
-
 export interface ActiveVideoFrameState {
   activeClip: EditorTimelineClip | null;
   outgoingClip: EditorTimelineClip | null;
@@ -53,15 +54,6 @@ export const MIN_CLIP_DURATION_SEC = 0.2;
 export const MIN_TIMELINE_PX_PER_SEC = 6;
 export const MAX_TIMELINE_PX_PER_SEC = 600;
 export const DEFAULT_TIMELINE_PX_PER_SEC = 72;
-
-const VALID_TRANSITIONS = new Set<EditorTransitionType>([
-  'none',
-  'fade',
-  'dissolve',
-  'wipeleft',
-  'wiperight',
-  'slideleft',
-]);
 
 export function roundSec(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -324,8 +316,7 @@ export function buildInitialTimelineFromCanvas(
       videoCursor = roundSec(videoCursor + durationSec);
     }
 
-    const audioAssets = getNodeAudioAssets(node);
-    for (const asset of audioAssets) {
+    for (const asset of getNodeAudioAssets(node)) {
       clipCounter += 1;
       const track = resolveAudioTrackKind(node, asset);
       const rawDuration =
@@ -363,6 +354,7 @@ export function buildInitialTimelineFromCanvas(
         volume: track === 'audio-bgm' ? 0.25 : track === 'audio-sfx' ? 0.8 : 1,
         muted: false,
         sourceNodeId: node.id,
+        ...(isTemplateMedia(asset) ? { thumbnailUrl: asset.url } : {}),
         ...(asset.sourceProjectId ? { sourceProjectId: asset.sourceProjectId } : {}),
       });
     }
@@ -494,6 +486,14 @@ export function buildExportTimeline(timeline: EditorTimelineState): EditorTimeli
   };
 }
 
+function transitionClipDuration(clip: EditorTimelineClip): number {
+  const end = clip.trimEndSec ?? clip.sourceDurationSec;
+  if (clip.kind !== 'video' || end === undefined || end <= 0) return clip.durationSec;
+  // The minimum timeline duration can exceed the playable footage at higher speeds.
+  const playable = (end - (clip.trimStartSec ?? 0)) / clampNum(clip.speed ?? 1, 0.5, 2);
+  return Math.min(clip.durationSec, playable);
+}
+
 export function findActiveClipsAtTime(
   timeline: Pick<EditorTimelineState, 'clips'> & SubtitleState,
   t: number,
@@ -511,51 +511,24 @@ export function findActiveClipsAtTime(
     }
   }
 
-  let videoState: ActiveVideoFrameState = {
-    activeClip: null,
+  const activeClip = videoClips[activeIdx] ?? null;
+  const previous = videoClips[activeIdx - 1];
+  const type = incomingTransition(activeClip?.transitionIn);
+  const videoState: ActiveVideoFrameState = {
+    activeClip,
     outgoingClip: null,
     transitionType: 'none',
     transitionProgress: 0,
   };
-
-  if (activeIdx >= 0) {
-    const activeClip = videoClips[activeIdx];
-    const prevClip = activeIdx > 0 ? videoClips[activeIdx - 1] : null;
-    const rawTrans = activeClip.transitionIn ?? 'none';
-    const hasTransition =
-      prevClip !== null &&
-      rawTrans !== 'none' &&
-      VALID_TRANSITIONS.has(rawTrans);
-
-    if (hasTransition && prevClip) {
-      const reqDur = activeClip.transitionDurationSec ?? 0.5;
-      const transDur = Math.max(
-        0.1,
-        Math.min(reqDur, prevClip.durationSec * 0.45, activeClip.durationSec * 0.45),
-      );
-      const elapsed = safeT - activeClip.startSec;
-      if (elapsed >= 0 && elapsed < transDur) {
-        videoState = {
-          activeClip,
-          outgoingClip: prevClip,
-          transitionType: rawTrans,
-          transitionProgress: clampNum(elapsed / transDur, 0, 1),
-        };
-      } else {
-        videoState = {
-          activeClip,
-          outgoingClip: null,
-          transitionType: 'none',
-          transitionProgress: 0,
-        };
-      }
-    } else {
-      videoState = {
-        activeClip,
-        outgoingClip: null,
-        transitionType: 'none',
-        transitionProgress: 0,
-      };
+  if (activeClip && previous && type) {
+    const duration = transitionDurationSec(
+      transitionClipDuration(previous), transitionClipDuration(activeClip), activeClip.transitionDurationSec,
+    );
+    const elapsed = safeT - activeClip.startSec;
+    if (elapsed < duration) {
+      videoState.outgoingClip = previous;
+      videoState.transitionType = type;
+      videoState.transitionProgress = elapsed / duration;
     }
   }
 

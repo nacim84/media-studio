@@ -10,9 +10,9 @@ import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { createWorkflowProviderAdapter, MissingProviderCredentialsError, ProviderService } from '../server/providers/store.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
-import { getAllowedAspectRatios, reconcileNodeParamsForModel, speechVoiceState } from '../shared/model-capabilities.ts';
+import { getAllowedAspectRatios, isModelAvailable, reconcileNodeParamsForModel, speechVoiceState } from '../shared/model-capabilities.ts';
 import { validateCanvasNodeInputs } from '../shared/node-validation.ts';
-import { makeValidPng } from './fixtures/media.ts';
+import { makeValidPng, VALID_MP3_BUFFER } from './fixtures/media.ts';
 
 const providerId = 'volcengine-ark';
 const baseUrl = 'https://ark.cn-beijing.volces.com/api/v3';
@@ -22,6 +22,12 @@ const image = 'doubao-seedream-5-0-flash-260915';
 const seedAudio = 'doubao-seed-audio-1-5-261128';
 const key = 'mock-ark-credential';
 const request = { providerId, model, prompt: 'roll' };
+const bytePlus = {
+  providerId: 'byteplus',
+  baseUrl: 'https://ark.ap-southeast.bytepluses.com/api/v3',
+  model: 'dreamina-seedance-2-5-flash-261115',
+  standard26: ['dreamina-seedance-2-6-261215', 'dreamina-seedance-2-6'],
+};
 const clip = 'https://media.example/clip.mp4?signature=private';
 const success = { status: 'succeeded', content: { video_url: clip } };
 const mp4 = execFileSync((await resolveMediaBinaries()).ffmpeg!, [
@@ -39,6 +45,9 @@ async function setup(context: TestContext, responses: Response[] = []) {
     if (url === `${baseUrl}/models`) {
       const ids = [model, 'doubao-seedance-1-5-pro-251215', image, 'doubao-seed-2-0-pro', 'doubao-tts', seedAudio];
       return Response.json({ data: ids.map(id => ({ id })) });
+    }
+    if (url === `${bytePlus.baseUrl}/models`) {
+      return Response.json({ data: [bytePlus.model, ...bytePlus.standard26].map(id => ({ id })) });
     }
     if (url === 'https://text.example/models') return Response.json({ data: [{ id: 'deepseek-v4.1-flash' }] });
     if (url === 'https://voice.example/models') {
@@ -61,6 +70,7 @@ async function graph(context: TestContext) {
   // Never read the developer's workspace when binding a native session.
   const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-native-'));
   context.mock.property(process, 'env', {
+    TEMP: home, TMP: home, TMPDIR: home,
     HOME: home, USERPROFILE: home, AMR_HOME: path.join(home, '.amr'), OPENTV_PI_AGENT: '0', OPENTV_TELEMETRY: '0',
   });
   context.after(() => rm(home, { recursive: true, force: true }));
@@ -101,7 +111,7 @@ test('OPEND-7187 explicitly rejected ASR cannot use the channel default, omitted
   const { service, runtime, session, projectStore, project, calls } = await graph(context);
   await service.upsertProvider({ id: 'voice', baseUrl: 'https://voice.example', defaultAudioModel: 'tts-1' });
   const [speech] = await service.listModels({ providerId: 'voice' });
-  await service.upsertProvider({ id: 'voice', customModels: [{ ...speech,
+  await service.upsertProvider({ id: 'voice', customModels: [{ ...speech, compatible: { ...speech.compatible!, source: 'manual' },
     capabilities: { defaultVoice: 'custom-nova' } }] });
   const data = { type: 'audio', providerId: 'voice', prompt: 'rain' };
   const result = await runtime.executeNativeTool(session, 'batch_build_workflow', { nodes: [
@@ -135,7 +145,7 @@ test('OPEND-7192 native fallback uses this turn’s graph results, including blo
     modelId: 'fixture', content: step === rounds - 1 ? '正在检查画布。' : ' ',
     toolCalls: plan[step++]?.map((spec, index) => ({ id: `call-${step}-${index}`, type: 'function', function: spec })),
   }));
-  const send = () => runtime.sendMessage(project.id, session.id, { content: '只建图，不执行。' });
+  const send = () => runtime.sendMessage(project.id, session.id, { content: '只建图，不执行。', locale: 'zh-CN' });
   const saved = await send();
   const last = saved.messages.at(-1)!;
   assert.equal(step, rounds);
@@ -214,7 +224,7 @@ test('OPEND-7187 Ark voiceover stays unbound and blocked across graph creation, 
 });
 
 test('OPEND-7130: compatible built-in speech remains usable after a saved voiceover', async context => {
-  const audio = () => new Response('voice', { headers: { 'content-type': 'audio/mpeg' } });
+  const audio = () => new Response(new Uint8Array(VALID_MP3_BUFFER), { headers: { 'content-type': 'audio/mpeg' } });
   const { service, root, calls } = await setup(context, [audio(), audio(), audio()]);
   const model = 'custom-tts';
   const providerId = 'voice';
@@ -254,7 +264,7 @@ test('OPEND-7130: compatible built-in speech remains usable after a saved voiceo
 });
 
 test('OPEND-7187 compatible speech only accepts supported models and voices', async context => {
-  const { service, calls } = await setup(context, [new Response('voice')]);
+  const { service, calls } = await setup(context, [new Response(new Uint8Array(VALID_MP3_BUFFER))]);
   const voice = { id: 'voice', baseUrl: 'https://voice.example' };
   await service.upsertProvider(voice);
   const catalog = await service.listModels({ providerId: voice.id });
@@ -350,7 +360,7 @@ test('OPEND-7178 a full relay ID starting with the Ark provider survives creatio
   await service.upsertProvider({ id: 'relay', baseUrl: 'https://voice.example' });
   const [descriptor] = await service.listModels({ providerId: 'relay', modality: 'audio' });
   const full = `${providerId}/doubao-tts`;
-  await service.upsertProvider({ id: 'relay', customModels: [{ ...descriptor, id: full }] });
+  await service.upsertProvider({ id: 'relay', customModels: [{ ...descriptor, id: full, compatible: { ...descriptor.compatible!, source: 'manual' } }] });
   await runtime.executeNativeTool(session, 'add_node', { type: 'audio', model: full });
   await projectStore.addNode(project.id, canvas.id, { type: 'audio', data: { model: full } });
   const reopened = await runtime.executeNativeTool(session, 'get_project_snapshot', {}) as { canvas: typeof canvas };
@@ -439,13 +449,46 @@ test('Ark catalog keeps Seedance in video, Seedream in image and Doubao Seed in 
       assert.equal(reconcileNodeParamsForModel('video', { mode, aspectRatio }, models[0]).aspectRatio, undefined);
     }
   }
-  const custom = { ...models[0], supportedModes: undefined, capabilities: { aspectRatios: ['1:1'] } };
+  const custom = { ...models[0], compatible: undefined, supportedModes: undefined, capabilities: { aspectRatios: ['1:1'] } };
   await service.upsertProvider({ id: providerId, customModels: [custom] });
   const [configured] = await service.listModels({ providerId });
   assert.deepEqual(getAllowedAspectRatios('video', configured), ['1:1']);
   assert.deepEqual(configured.supportedModes, models[0].supportedModes);
-  await service.upsertProvider({ id: providerId, customModels: [{ ...models[0], modality: 'text' }] });
+  await service.upsertProvider({ id: providerId, customModels: [{ ...models[0], compatible: undefined, modality: 'text' }] });
   assert.equal((await service.listModels({ providerId }))[0].modality, 'text');
+});
+
+test('BytePlus lists Dreamina Seedance and submits the original model ID with its first frame', async context => {
+  const { service, calls } = await setup(context, [
+    Response.json({ id: 'cgt-byteplus' }), Response.json(success), new Response(mp4),
+  ]);
+  await service.upsertProvider({ id: bytePlus.providerId, baseUrl: bytePlus.baseUrl, apiKey: key });
+  const [flash, ...standard] = await service.listModels({ providerId: bytePlus.providerId, modality: 'video' });
+  assert.ok(isModelAvailable(flash));
+  assert.equal(flash.compatible?.protocol, 'ark-video');
+  assert.deepEqual(flash.capabilities?.resolutions, ['480p', '720p']);
+  assert.deepEqual(standard.map(model => model.id), bytePlus.standard26);
+  for (const model of standard) {
+    assert.ok(isModelAvailable(model));
+    assert.equal(model.compatible?.audioControl, 'toggle');
+    assert.deepEqual(model.capabilities?.resolutions, ['720p', '1080p']);
+  }
+
+  const image = makeValidPng(12, 34, 56);
+  const result = await service.generateVideo({
+    providerId: bytePlus.providerId, model: bytePlus.model, prompt: 'roll', mode: 'image-to-video',
+    image, aspectRatio: '9:16', resolution: '480p', duration: 5, generateAudio: false,
+  });
+  const tasks = `${bytePlus.baseUrl}/contents/generations/tasks`;
+  assert.equal(result.predictionId, 'cgt-byteplus');
+  assert.deepEqual(calls.map(call => [call.method, call.url]), [
+    ['POST', tasks], ['GET', `${tasks}/cgt-byteplus`], ['GET', clip],
+  ]);
+  assert.deepEqual(calls[0].body, {
+    model: bytePlus.model, duration: 5, ratio: 'adaptive', resolution: '480p', generate_audio: false,
+    content: [{ type: 'text', text: 'roll' },
+      { type: 'image_url', image_url: { url: `data:image/png;base64,${image.toString('base64')}` }, role: 'first_frame' }],
+  });
 });
 
 test('OPEND-7174 MCP normalizes frame handles before saving and keeps references separate', async context => {
@@ -717,4 +760,93 @@ test('unrelated compatible endpoints do not receive Ark requests', async context
   await service.upsertProvider({ id: 'other', baseUrl: 'https://example.org/v1' });
   await assert.rejects(service.generateVideo({ ...request, providerId: 'other' }), /does not support video/);
   assert.deepEqual(calls.map(call => call.url), ['https://example.org/v1/models']);
+});
+
+test('compatible input limits reject excess images and disabled video inputs before dispatch', async context => {
+  const { service, calls } = await setup(context);
+  const catalog = await service.listModels({ providerId });
+  const customModels = catalog.filter(m => m.id === model || m.id === image).map(m => ({
+    ...m, capabilities: undefined, compatible: { ...m.compatible!, source: 'manual' as const, declared: { maxInputImages: 1, maxInputVideos: 0 } },
+  }));
+  await service.upsertProvider({ id: providerId, customModels });
+  let dispatches = 0;
+  const beforeDispatch = async () => { dispatches++; };
+  const referenceImages = ['a.jpg', 'b.jpg'];
+  await assert.rejects(service.generateImage({ ...request, model: image, referenceImages, beforeDispatch }),
+    { name: 'ModelUnavailableError', modelId: image, message: /at most 1 input images/ });
+  await assert.rejects(service.generateVideo({ ...request, mode: 'reference-to-video', referenceImages, beforeDispatch }),
+    { name: 'ModelUnavailableError', modelId: model, message: /at most 1 input images/ });
+  await assert.rejects(service.generateVideo({ ...request, video: 'a.mp4', beforeDispatch }),
+    { name: 'ModelUnavailableError', modelId: model, message: /input videos/ });
+  assert.equal(dispatches, 0);
+  assert.equal(calls.length, 0);
+});
+
+test('Ark never replays a POST after an ambiguous upstream response', async context => {
+  const { service, calls } = await setup(context, [new Response(null, { status: 502 })]);
+  const input = { ...request, idempotencyKey: 'uncertain-ark' };
+  await assert.rejects(service.generateVideo(input), /502/);
+  await assert.rejects(service.generateVideo(input), /outcome unknown/);
+  assert.deepEqual(calls.map(c => c.method), ['POST']);
+});
+
+test('a saved Seedance 1.0 canvas with stale generateAudio still runs without an audio field', async context => {
+  const { service, root, calls } = await setup(context, [
+    Response.json({ id: 'old' }), Response.json(success), new Response(mp4),
+  ]);
+  const legacy = 'doubao-seedance-1-0-pro-250528';
+  await service.upsertProvider({ id: providerId, customModels: [{
+    id: legacy, name: legacy, displayName: legacy, providerId, providerKind: 'openai-compatible',
+    modality: 'video', categories: ['TEXT-TO-VIDEO'], costTier: 'standard',
+  }] });
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({ name: 'Legacy' });
+  const { node } = await store.addNode(project.id, canvas.id, { type: 'video', data: {
+    ...request, model: legacy, generateAudio: true, mode: 'text-to-video', resolution: '720p', durationSec: 5,
+  } });
+  const executor = new WorkflowExecutor(store, createWorkflowProviderAdapter(service));
+  await executor.runNode(project.id, canvas.id, node.id, { requiredProviderId: providerId });
+  assert.deepEqual(calls.map(c => c.method), ['POST', 'GET', 'GET']);
+  assert.equal(Object.hasOwn(calls[0].body as object, 'generate_audio'), false);
+  assert.equal((await store.getCanvas(project.id, canvas.id)).nodes.find(n => n.id === node.id)?.data.status, 'completed');
+});
+
+test('Ark limits generate_audio to toggle models and respects catalog restrictions', async context => {
+  const { service, calls } = await setup(context);
+  const rows = [
+    { id: model },
+    { id: 'seedance-1-0-pro-t2v-1', capabilities: { audio_control: 'toggle' } },
+    { id: 'seedance-other' },
+    { id: 'seedance-1-5-pro', capabilities: { audio_output: false } },
+    { id: 'seedance-2-0', capabilities: { audio_control: 'always-on' } },
+  ];
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === baseUrl + '/models') return Response.json({ data: rows });
+    assert.equal(url, tasks);
+    calls.push({ url, method: init.method!, auth: null, body: JSON.parse(String(init.body)) });
+    return Response.json({}, { status: 400 });
+  });
+  for (const [index, row] of rows.entries()) {
+    for (const generateAudio of [false, true]) {
+      const before = calls.length;
+      await assert.rejects(service.generateVideo({ ...request, model: row.id, generateAudio }), /400/);
+      assert.equal(calls.length, before + 1);
+      const body = calls.at(-1)!.body as Record<string, unknown>;
+      assert.equal(Object.hasOwn(body, 'generate_audio'), index === 0);
+      if (index === 0) assert.equal(body.generate_audio, generateAudio);
+    }
+  }
+});
+
+test('a manually declared speech alias sends the alias to the compatible speech route', async context => {
+  const { service, calls } = await setup(context, [new Response(new Uint8Array(VALID_MP3_BUFFER))]);
+  await service.upsertProvider({ id: 'voice', baseUrl: 'https://voice.example', customModels: [{
+    id: 'narrator', name: 'Narrator', displayName: 'Narrator', providerId: 'voice', providerKind: 'openai-compatible',
+    modality: 'audio', categories: [], costTier: 'standard', compatible: {
+      source: 'manual', protocol: 'openai-speech', declared: { protocol: 'openai-speech', audioTask: 'speech' },
+    },
+  }] });
+  await service.generateAudio({ providerId: 'voice', model: 'narrator', prompt: 'Rain', mode: 'text-to-speech' });
+  assert.deepEqual(calls.map(call => call.url), ['https://voice.example/audio/speech']);
+  assert.equal((calls[0].body as { model: string }).model, 'narrator');
 });

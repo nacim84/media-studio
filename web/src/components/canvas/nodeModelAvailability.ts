@@ -1,16 +1,19 @@
+import { unchangedRejectedImage } from '../../../../shared/rejected-image.ts';
+import { inputImageNotice } from '../../i18n/content-policy.ts';
+import type { Locale } from '../../i18n/locale.ts';
+import { videoUpscaleProtocol } from '../../../../shared/video-upscale.ts';
+import { compatibleBlockReason, resolveProviderDisplayName } from '../../i18n/provider-failures.ts';
+import { isCanvasVideoEdit } from '../../../../shared/run-review.ts';
 import {
-  accountModality,
-  accountVideoMode,
-  missingAccountRequirement,
-  requiresSpecializedModel,
+  accountModality, accountVideoMode, missingAccountRequirement, requiresSpecializedModel,
 } from '../../../../shared/account-models.ts';
-import { compatibleImageSpec } from '../../../../shared/ark-image.ts';
+import { compatibleCanvasBlock } from './compatibleModelAdvice.ts';
+import type { ModelAlternative } from '../../../../shared/model-alternatives.ts';
+import type { CompatibleFailure } from '../../../../shared/compatible-failure.ts';
+import { compatibleVideoModel, runwayDuration } from '../../../../shared/media-model.ts';
 import {
-  compatibleMediaFallback,
-  isArkMediaModel,
-  isArkProvider,
-  KEY_REQUIRED_PRESETS,
-  requiresCompatibleKey,
+  compatibleMediaFallback, compatibleVideoResolution,
+  isArkMediaModel, isArkProvider, KEY_REQUIRED_PRESETS, requiresCompatibleKey,
 } from '../../../../shared/compatible-provider.ts';
 import {
   isModelAvailable,
@@ -30,26 +33,19 @@ import {
   connectedImageAssets,
   normalizeAudioMode,
   normalizeImageMode,
-  normalizeVideoMode,
-  resolveCanvasVideoMode,
+  normalizeVideoMode, resolveCanvasVideoMode,
 } from '../../../../shared/node-validation.ts';
 import type {
-  AccountStatus,
-  CanvasDocument,
-  CanvasNode,
-  LocalAgentInfo,
-  ModelCatalogWarning,
-  ModelDescriptor,
-  ModelModality,
-  ProviderConfig,
+  AccountStatus, CanvasDocument, CanvasNode, LocalAgentInfo, ModelCatalogWarning,
+  ModelDescriptor, ModelModality, ProviderConfig, StoryEntity,
 } from '../../../../shared/types.ts';
 import type { ExpectedVideoSpecs, VideoSpec } from '../../../../shared/workflow-scope.ts';
-import type { Locale } from '../../i18n/locale.ts';
 import { nodeModelId } from '../../platform/models.ts';
 import { codexMediaAvailability, resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 export { resolveAccountCatalogState, type CatalogAvailabilityState, type CatalogLoadStatus } from './modelCatalogStatus.ts';
 
 export type NodeModelUnavailableKind =
+  | 'input_image_rejected'
   | 'catalog_pending'
   | 'missing_account_modality'
   | 'missing_account_specialized'
@@ -71,6 +67,8 @@ export type NodeModelAvailability =
       catalogState: CatalogAvailabilityState;
       kind: NodeModelUnavailableKind;
       reason: string;
+      failure?: CompatibleFailure;
+      alternatives?: ModelAlternative[];
       suggestedModel?: ModelDescriptor;
       canSwitchWorkspace?: boolean;
       requiresSignIn?: boolean;
@@ -78,7 +76,10 @@ export type NodeModelAvailability =
 
 export interface EvaluateNodeModelAvailabilityInput {
   canvas?: CanvasDocument;
+  projectAspectRatio?: CanvasNode['data']['aspectRatio'];
   plannedNodeIds?: ReadonlySet<string>;
+  preferredModelId?: string;
+  entities?: readonly StoryEntity[];
   node: CanvasNode;
   nodeModality: ModelModality;
   modelId?: string;
@@ -263,34 +264,10 @@ function isByokProviderConfigured(provider: ProviderConfig | undefined): boolean
   return Boolean(provider.hasApiKey || provider.apiKey?.trim());
 }
 
-function resolveProviderDisplayName(
-  providerId: string,
-  provider: ProviderConfig | undefined,
-  isZh: boolean,
-): string {
-  const rawName = provider?.name?.trim();
-  if (isArkProvider(providerId, provider?.baseUrl ?? '')) {
-    if (!rawName || rawName === 'Volcengine Ark') {
-      return isZh ? '火山方舟（Volcengine Ark）' : 'Volcengine Ark';
-    }
-    return rawName;
-  }
-  if (rawName) return rawName;
-  if (providerId === 'atlascloud') return 'AtlasCloud';
-  if (providerId === 'fal') return 'fal.ai';
-  if (providerId === 'wavespeed') return 'WaveSpeedAI';
-  if (providerId === 'openai') return 'OpenAI';
-  if (providerId === 'openrouter') return 'OpenRouter';
-  if (providerId === 'gemini') return 'Gemini';
-  if (providerId === 'deepseek') return 'DeepSeek';
-  if (providerId === 'new-api') return 'New API';
-  return providerId;
-}
-
 interface ExplicitByokTarget {
   providerId: string;
   provider?: ProviderConfig;
-  kind: 'atlascloud' | 'fal' | 'wavespeed' | 'ark' | 'openai-compatible' | 'unknown';
+  kind: 'atlascloud' | 'fal' | 'wavespeed' | 'imagineart' | 'ark' | 'openai-compatible' | 'unknown';
   strictProvider: boolean;
 }
 
@@ -313,13 +290,16 @@ function resolveExplicitByokTarget(params: {
   if (isLocalCodingAgentModel(effectiveModel, rawProviderId)) return undefined;
   if (rawProviderId === 'opendesign-account') return undefined;
 
-  if (/^fal:/i.test(effectiveModel)) {
-    const provider = providers.find((p) => p.id === 'fal' || p.kind === 'fal');
-    return { providerId: provider?.id ?? 'fal', provider, kind: 'fal', strictProvider: true };
-  }
-  if (/^wavespeed:/i.test(effectiveModel)) {
-    const provider = providers.find((p) => p.id === 'wavespeed' || p.kind === 'wavespeed');
-    return { providerId: provider?.id ?? 'wavespeed', provider, kind: 'wavespeed', strictProvider: true };
+  for (const kind of ['fal', 'wavespeed', 'imagineart'] as const) {
+    if (new RegExp(`^${kind}:`, 'i').test(effectiveModel)) {
+      // Honor the connection the node selected before falling back to the
+      // first provider of this kind, so list order cannot change readiness.
+      const selected = rawProviderId ? providers.find((p) => p.id === rawProviderId) : undefined;
+      const provider = selected?.kind === kind
+        ? selected
+        : providers.find((p) => p.id === kind || p.kind === kind);
+      return { providerId: provider?.id ?? kind, provider, kind, strictProvider: true };
+    }
   }
   // If an unpinned model already resolved to a configured BYOK relay (e.g. OPEND-7178 full relay ID), preserve it.
   if (!rawProviderId && currentModelUsesConfiguredByok) {
@@ -341,11 +321,10 @@ function resolveExplicitByokTarget(params: {
     if (provider?.kind === 'atlascloud' || rawProviderId === 'atlascloud') {
       return { providerId: rawProviderId, provider, kind: 'atlascloud', strictProvider: false };
     }
-    if (provider?.kind === 'fal' || rawProviderId === 'fal') {
-      return { providerId: rawProviderId, provider, kind: 'fal', strictProvider: true };
-    }
-    if (provider?.kind === 'wavespeed' || rawProviderId === 'wavespeed') {
-      return { providerId: rawProviderId, provider, kind: 'wavespeed', strictProvider: true };
+    for (const kind of ['fal', 'wavespeed', 'imagineart'] as const) {
+      if (provider?.kind === kind || rawProviderId === kind) {
+        return { providerId: rawProviderId, provider, kind, strictProvider: true };
+      }
     }
     if (isArkProvider(rawProviderId, provider?.baseUrl ?? '')) {
       return { providerId: rawProviderId, provider, kind: 'ark', strictProvider: true };
@@ -390,11 +369,7 @@ function formatExplicitByokReason(params: {
       : `Provider "${providerName}" specified by this node is not configured. Configure it in Settings or switch to an available model.`;
   }
 
-  const needsKey =
-    target.kind === 'atlascloud' ||
-    target.kind === 'fal' ||
-    target.kind === 'wavespeed' ||
-    target.kind === 'ark' ||
+  const needsKey = ['atlascloud', 'fal', 'wavespeed', 'imagineart', 'ark'].includes(target.kind) ||
     requiresCompatibleKey(target.providerId, provider?.baseUrl ?? '');
   const hasKey = Boolean(provider && (provider.hasApiKey || provider.apiKey?.trim()));
   const isDisabledWithKey = Boolean(provider && !provider.enabled && (!needsKey || hasKey));
@@ -428,6 +403,11 @@ function formatExplicitByokReason(params: {
     return isZh
       ? `当前节点指定的 ${providerName} 尚未配置 API Key，且当前 OpenDesign 工作区没有可用的${MODALITY_ZH[nodeModality]}模型。`
       : `This node is bound to ${providerName}, which has no API key configured, and your current OpenDesign workspace has no available ${nodeModality} models.`;
+  }
+
+  if (provider?.kind === 'openai-compatible' && nodeModality !== 'text') {
+    const reason = compatibleBlockReason({ provider, modality: nodeModality, data: {}, warnings: [] }, isZh);
+    if (reason) return reason;
   }
 
   if (needsKey && !hasKey) {
@@ -486,7 +466,7 @@ export function resolveMappedOpenDesignModel(params: {
   if (
     isLocalVideoModelId(modelId) ||
     isLocalCodingAgentModel(modelId, node.data.providerId) ||
-    /^(?:fal:|wavespeed:)/i.test(modelId) ||
+    /^(?:fal:|wavespeed:|imagineart:)/i.test(modelId) ||
     (node.data.providerId && !['atlascloud', 'opendesign-account'].includes(node.data.providerId)) ||
     (node.data.providerId === 'atlascloud' &&
       !modelId.startsWith('opendesign:') &&
@@ -531,21 +511,14 @@ export function evaluateNodeModelAvailability(
 ): NodeModelAvailability {
   const {
     node,
-    nodeModality,
-    modelId,
-    currentModel,
-    mappedOpenDesignModel,
-    models,
+    nodeModality, modelId, currentModel, mappedOpenDesignModel, models,
     textModels = [],
     selectedTextModelId,
     localAgents,
     providers,
     accountStatus,
     standalone = true,
-    modelsLoaded,
-    modelsStatus,
-    modelWarnings,
-    isZh,
+    modelsLoaded, modelsStatus, modelWarnings, isZh,
   } = input;
 
   const catalogState = resolveAccountCatalogState({
@@ -564,9 +537,9 @@ export function evaluateNodeModelAvailability(
   }
   const channel = providers.find((item) => item.id === node.data.providerId);
   if (node.type === 'image' && currentModel?.providerKind === 'openai-compatible' && isModelAvailable(currentModel)) {
-    const baseUrl = providers.find(item => item.id === currentModel.providerId)?.baseUrl ?? '';
-    const { error } = compatibleImageSpec(currentModel.providerId, baseUrl, currentModel, node.data);
-    if (error) return { ready: false, catalogState, kind: 'model_disabled', reason: error };
+    const provider = providers.find(item => item.id === currentModel.providerId);
+    const block = compatibleCanvasBlock(input, currentModel, provider);
+    if (block) return { ready: false, catalogState, kind: 'model_disabled', ...block };
   }
   if (node.type === 'audio' && isArkProvider(node.data.providerId ?? '', channel?.baseUrl ?? '')) {
     return {
@@ -825,13 +798,17 @@ export function evaluateNodeModelAvailability(
     currentModel &&
       currentModel.providerKind !== 'opendesign-account' &&
       currentModel.providerKind !== 'local-video' &&
-      (['atlascloud', 'fal', 'wavespeed'].includes(currentModel.providerKind) ||
+      (['atlascloud', 'fal', 'wavespeed', 'imagineart'].includes(currentModel.providerKind) ||
         (currentModel.providerKind === 'openai-compatible' &&
           (!currentModelDisabledReason || /API key/i.test(currentModelDisabledReason)) &&
           (!isByokProviderConfigured(currentModelProvider) ||
             /API key is missing/i.test(currentModelDisabledReason)))),
   );
   if (currentModel && !isModelAvailable(currentModel) && !isCredentialGatedByokModel) {
+    if (currentModelProvider?.kind === 'openai-compatible' && nodeModality !== 'text') {
+      const block = compatibleCanvasBlock(input, currentModel, currentModelProvider);
+      if (block) return { ready: false, catalogState, kind: 'model_disabled', ...block };
+    }
     return {
       ready: false,
       catalogState,
@@ -855,7 +832,7 @@ export function evaluateNodeModelAvailability(
       if (fallbackProvider.kind === 'atlascloud') {
         return { providerId: fallbackProvider.id, provider: fallbackProvider, kind: 'atlascloud', strictProvider: false };
       }
-      if (fallbackProvider.kind === 'fal' || fallbackProvider.kind === 'wavespeed') {
+      if (fallbackProvider.kind === 'fal' || fallbackProvider.kind === 'wavespeed' || fallbackProvider.kind === 'imagineart') {
         return { providerId: fallbackProvider.id, provider: fallbackProvider, kind: fallbackProvider.kind, strictProvider: true };
       }
       if (fallbackProvider.kind === 'openai-compatible') {
@@ -961,13 +938,13 @@ export function evaluateNodeModelAvailability(
   }
   return { ready: true, catalogState };
 }
-
-export function videoSettingChanges(nodes: CanvasNode[], specs: ExpectedVideoSpecs) {
+type VideoCatalog = { models: readonly ModelDescriptor[]; providers: readonly ProviderConfig[] };
+export function videoSettingChanges(nodes: CanvasNode[], specs: ExpectedVideoSpecs, catalog: VideoCatalog) {
   const changes: string[] = [];
   for (const { id, data } of nodes) {
     const next = specs[id];
     if (!next) continue;
-    const duration = data.durationSec ?? 5;
+    const duration = data.durationSec ?? runwayDuration(data, catalog.models, catalog.providers) ?? 5;
     const resolution = data.resolution ?? '720p';
     if (duration === next.durationSec && resolution.toLowerCase() === next.resolution.toLowerCase()) continue;
     changes.push(`${data.label || data.title || id} · ${duration}s ${resolution} → ${next.durationSec}s ${next.resolution}`);
@@ -975,8 +952,8 @@ export function videoSettingChanges(nodes: CanvasNode[], specs: ExpectedVideoSpe
   return changes;
 }
 
-export function confirmVideoSettings(nodes: CanvasNode[], specs: ExpectedVideoSpecs, isZh: boolean, confirm: (message: string) => Promise<boolean>) {
-  const changes = videoSettingChanges(nodes, specs);
+export function confirmVideoSettings(nodes: CanvasNode[], specs: ExpectedVideoSpecs, isZh: boolean, confirm: (message: string) => Promise<boolean>, catalog: VideoCatalog) {
+  const changes = videoSettingChanges(nodes, specs, catalog);
   if (!changes.length) return true;
   const message = isZh
     ? '当前模型不支持原视频规格。确定使用以下规格运行，或取消后在节点参数中重新选择。'
@@ -984,24 +961,11 @@ export function confirmVideoSettings(nodes: CanvasNode[], specs: ExpectedVideoSp
   return confirm([message, ...changes].join('\n'));
 }
 
-export function evaluateCanvasNodeAvailability(params: {
-  canvas?: CanvasDocument;
-  plannedNodeIds?: ReadonlySet<string>;
+export function evaluateCanvasNodeAvailability(params: Omit<EvaluateNodeModelAvailabilityInput,
+  'nodeModality' | 'modelId' | 'currentModel' | 'mappedOpenDesignModel'> & {
   preferredVideoModelId?: string;
   forExecution?: boolean;
-  node: CanvasNode;
-  models: readonly ModelDescriptor[];
-  textModels?: readonly ModelDescriptor[];
-  selectedTextModelId?: string;
-  localAgents?: readonly LocalAgentInfo[];
-  providers: readonly ProviderConfig[];
-  accountStatus: AccountStatus | null | undefined;
-  standalone?: boolean;
-  modelsLoaded: boolean;
-  modelsStatus?: CatalogLoadStatus;
-  modelWarnings: readonly ModelCatalogWarning[];
   locale?: Locale;
-  isZh: boolean;
 }): NodeModelAvailability {
   const { node, models, textModels, selectedTextModelId, providers, accountStatus } = params;
   const nodeModality = getModalityForNode(node.type);
@@ -1026,7 +990,6 @@ export function evaluateCanvasNodeAvailability(params: {
     providers,
     accountStatus,
   });
-
   const result = evaluateNodeModelAvailability({
     ...params,
     nodeModality,
@@ -1036,7 +999,12 @@ export function evaluateCanvasNodeAvailability(params: {
     textModels,
     selectedTextModelId,
   });
-  if (params.forExecution && result.ready && node.type === 'video') {
+  if (params.forExecution && unchangedRejectedImage(params.canvas, node, params.entities, params.plannedNodeIds)) {
+    return { ready: false, catalogState: result.catalogState, kind: 'input_image_rejected',
+      reason: inputImageNotice[params.locale ?? 'en-US'] };
+  }
+  if (params.forExecution && result.ready && node.type === 'video' && !videoUpscaleProtocol(node.data.model) &&
+      !isCanvasVideoEdit(params.canvas, node, compatibleVideoModel(models, node.data.model, node.data.providerId), params.plannedNodeIds)) {
     let model = mappedOpenDesignModel ?? currentModel;
     if (!modelId?.trim() && (nodeUsesOpenDesignAccount(node, accountStatus, providers) ||
         node.data.providerId === 'opendesign-account')) {
@@ -1054,9 +1022,9 @@ export function evaluateCanvasNodeAvailability(params: {
         mode: resolveCanvasVideoMode(params.canvas, node, hasImage),
       });
     }
-    // Match the executor defaults before checking the account catalog.
-    const durationSec = node.data.durationSec ?? 5;
-    const resolution = node.data.resolution ?? '720p';
+    const durationSec = node.data.durationSec ?? runwayDuration(node.data, models, providers) ?? 5;
+    const pinned = providers.find(p => p.id === node.data.providerId);
+    const resolution = node.data.resolution ?? compatibleVideoResolution(currentModel, pinned, modelId) ?? '720p';
     // A configured BYOK route can share an alias with an account model.
     const patch = model?.providerKind === 'opendesign-account' &&
       !providerSatisfiesNodeWithoutAccount(node, modelId, currentModel, providers)

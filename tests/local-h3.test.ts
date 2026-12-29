@@ -1,5 +1,6 @@
 import { BRAND } from '../shared/brand.ts';
 import { createServer } from './fixtures/server.ts';
+import { VALID_MP4_BUFFER } from './fixtures/media.ts';
 import { reserveH3 } from '../server/storage-maintenance.ts';
 import { createHash } from 'node:crypto';
 import { cancelLocalH3, getLocalH3LaunchStatus, startLocalH3 } from '../server/providers/h3-install.ts';
@@ -9,6 +10,7 @@ import { prepareWeights } from '../server/providers/h3-weights.ts';
 import { prepareH3NcnnWeights } from '../server/providers/h3-ncnn-install.ts';
 import h3NcnnManifest from '../scripts/local-h3/h3-ncnn.json' with { type: 'json' };
 import { bundledH3, verifyBundledH3 } from '../server/providers/h3-runtime.ts';
+import { localDiagnostics } from '../server/providers/local-diagnostics.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import manifest from '../scripts/local-h3/fl2va.json' with { type: 'json' };
 import { fingerprint, verifiedWeights } from '../scripts/local-h3/weights.mjs';
@@ -847,6 +849,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
     assert.equal(afterSecond.providers.length, 3);
     const updated = afterSecond.providers.find((p) => p.id === 'local-minimax-h3');
     assert.equal(updated?.baseUrl, 'h3c:///tmp/models/MiniMax-H3');
+    assert.equal(updated?.defaultImageModel, undefined);
     assert.ok(updated?.notes?.includes('engine=h3c'));
     assert.ok(updated?.notes?.includes('h3cBin=/tmp/h3.c/h3'));
     assert.ok(updated?.notes?.includes('h3cModelDir=/tmp/models/MiniMax-H3'));
@@ -908,6 +911,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
+            LoadImage: { input: { required: {} } },
             FreeVideoMiniMaxH3: { input: { required: {} } },
             SaveVideo: { input: { required: {} } },
           }),
@@ -1060,7 +1064,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
 
       if (req.method === 'GET' && url.pathname === '/files/sgl-job-99.mp4') {
         res.writeHead(200, { 'Content-Type': 'video/mp4' });
-        res.end(SYNTHETIC_MP4);
+        res.end(VALID_MP4_BUFFER);
         return;
       }
 
@@ -1095,7 +1099,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
     assert.equal(genRes.predictionId, 'sgl-job-99');
     assert.equal(genRes.outputs.length, 1);
     assert.equal(genRes.outputs[0].mimeType, 'video/mp4');
-    assert.deepEqual(genRes.outputs[0].buffer, SYNTHETIC_MP4);
+    assert.deepEqual(genRes.outputs[0].buffer, VALID_MP4_BUFFER);
   });
 
   it('only trusts an intact v0.1.2 custom --install-dir when the bundled helper is present', {
@@ -1106,6 +1110,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
     const bin = path.join(cli, 'h3');
     await mkdir(cli);
     await mkdir(path.join(root, 'models', 'MiniMax-H3'), { recursive: true });
+    await writeFile(path.join(root, 'models', 'MiniMax-H3', 'fixture.safetensors'), 'weights');
     await writeFile(bin, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     t.mock.property(process, 'platform', 'darwin');
     const exists = syncFs.existsSync;
@@ -1181,6 +1186,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
         '  console.error("wrong cwd:", process.cwd());',
         '  process.exit(3);',
         '}',
+        'if (args.includes("--info")) process.exit(args.includes("-d") ? 0 : 1);',
         'const w = Number(args[args.indexOf("--width") + 1]);',
         'const h = Number(args[args.indexOf("--height") + 1]);',
         'if (!Number.isFinite(w) || !Number.isFinite(h) || w % 32 !== 0 || h % 32 !== 0 || w * h > 768 * 1344) {',
@@ -1206,6 +1212,8 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
     };
 
     assert.equal((await testLocalVideoConnection({ ...provider, notes: 'engine=h3c' })).ok, false);
+    assert.equal((await testLocalVideoConnection(provider)).ok, false, 'empty weights directory');
+    await writeFile(path.join(mockModelDir, 'fixture.safetensors'), 'weights');
     const connRes = await testLocalVideoConnection(provider);
     assert.equal(connRes.ok, true);
     assert.ok(connRes.message.includes('h3.c'));
@@ -1226,13 +1234,26 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
       assert.equal(genRes.outputs[0].mimeType, 'video/mp4');
       assert.deepEqual(genRes.outputs[0].buffer, SYNTHETIC_MP4);
     }
+    await writeFile(mockBin, [
+      '#!/usr/bin/env node',
+      'const fs = require("node:fs");',
+      'const args = process.argv.slice(2);',
+      'if (args.includes("--info")) process.exit(0);',
+      'const outIdx = args.indexOf("-o");',
+      'if (outIdx >= 0 && args[outIdx + 1]) fs.writeFileSync(args[outIdx + 1], "");',
+    ].join('\n'));
+    await assert.rejects(
+      generateLocalVideo({ ...provider, model: 'local/minimax-h3-fl2va', prompt: 'empty' }),
+      error => error instanceof Error && (error as Error & { code?: string }).code === 'LOCAL_OUTPUT_INVALID' &&
+        localDiagnostics('h3c', error, true).local_failure_source === 'output',
+    );
     await writeFile(path.join(install, 'verified-fl2va.json'), '{}');
     assert.equal((await testLocalVideoConnection(provider)).ok, false, 'a stale receipt must not enable legacy fallback');
   });
 
   it('detects, recommends, validates, and generates video via h3-ncnn-vulkan CLI (low-VRAM BF16 Vulkan)', {
     skip: process.platform === 'win32',
-  }, async () => {
+  }, async t => {
     // 1. Engine detection & dimension / CLI arg builders
     assert.equal(detectLocalVideoEngine({ baseUrl: 'h3ncnn:///tmp/models/h3' }), 'h3-ncnn');
     assert.equal(detectLocalVideoEngine({ notes: 'engine=h3-ncnn; h3ncnnBin=/usr/local/bin/h3-ncnn-vulkan' }), 'h3-ncnn');
@@ -1268,6 +1289,7 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
 
     // 2. Mock h3-ncnn-vulkan binary + model folder fixture
     const dir = await makeTempDir('h3-ncnn-mock-');
+    t.mock.method(os, 'homedir', () => dir);
     const mockBin = path.join(dir, 'h3-ncnn', 'h3-ncnn-vulkan');
     const mockModelDir = path.join(dir, 'models', 'h3-ncnn', 'h3');
     await mkdir(path.dirname(mockBin), { recursive: true });
@@ -1320,10 +1342,15 @@ describe('Local MiniMax H3 Deployment & Provider Suite', () => {
     const models = listLocalVideoModels(provider);
     assert.equal(models[0].defaultParams?.resolution, '480p');
     assert.ok(models[0].description?.includes('h3-ncnn-vulkan'));
+    const vocab = path.join(mockModelDir, 'processor/vocab.txt');
+    await writeFile(vocab, '');
+    assert.equal((await testLocalVideoConnection(provider)).ok, false, 'zero-byte required file');
+    await writeFile(vocab, 'fixture');
 
     const connRes = await testLocalVideoConnection(provider);
     assert.equal(connRes.ok, true);
-    assert.equal(connRes.modelCount, 3);
+    assert.deepEqual(models.map(m => m.id), ['local/minimax-h3-fl2va', 'local/minimax-h3-ref2va']);
+    assert.equal(connRes.modelCount, 2);
 
     const progressLines: string[] = [];
     const genRes = await generateLocalVideo({

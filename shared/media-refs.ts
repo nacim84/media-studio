@@ -1,6 +1,6 @@
 import { endpoints } from './api-environment.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
-import type { AssetRef, CanvasDocument, CanvasNode, StoryEntity } from './types.ts';
+import type { AssetRef, CanvasDocument, CanvasNode, EditorTimelineClip, StoryEntity } from './types.ts';
 
 export type MediaInputKind = 'image' | 'video' | 'audio';
 
@@ -31,7 +31,7 @@ export interface ConsumedMediaRef {
 }
 
 export function isLocalRelativeMediaPath(relativePath?: string): boolean {
-  const trimmed = relativePath?.trim() ?? '';
+  const trimmed = typeof relativePath === 'string' ? relativePath.trim() : '';
   if (!trimmed) return false;
   if (/^(?:https?:|data:|blob:)/i.test(trimmed)) return false;
   if (trimmed.startsWith('__planned_')) return false;
@@ -63,6 +63,27 @@ export function isTemplateMedia(ref: AssetRef): ref is AssetRef & { url: string;
   return ['libtv-res.liblib.art', 'liblibai-online.liblib.cloud', 'files.tapnow.art',
     'files.tapnow.media', 'app.tapnow.media'].includes(url.hostname) ||
     (url.hostname === 'storage.googleapis.com' && url.pathname.startsWith('/tablabs-453508-data-agent/'));
+}
+
+export type TimelineMediaRef = Pick<EditorTimelineClip,
+  'assetPath' | 'kind' | 'sourceNodeId' | 'sourceProjectId' | 'thumbnailUrl'>;
+
+// Only a persisted template output can authorize a download. Older audio clips
+// omit the URL, so accept a path-only match only when it identifies one source.
+export function timelineTemplateAsset(canvas: CanvasDocument | null | undefined, clip: TimelineMediaRef) {
+  if (!canvas || !clip || clip.sourceProjectId || typeof clip.assetPath !== 'string' ||
+      !clip.assetPath.startsWith('remote/') || (clip.kind !== 'video' && clip.kind !== 'audio')) return;
+  let found: AssetRef | undefined;
+  for (const node of canvas.nodes) {
+    if (clip.sourceNodeId && node.id !== clip.sourceNodeId) continue;
+    for (const ref of node.data.outputAssets ?? []) {
+      if (ref.relativePath !== clip.assetPath || ref.kind !== clip.kind ||
+          (clip.thumbnailUrl && ref.url !== clip.thumbnailUrl) || !isTemplateMedia(ref)) continue;
+      if (found && found.url !== ref.url) return;
+      found = ref;
+    }
+  }
+  return found;
 }
 
 // Leave finished sources in the graph so consumers validate the actual files,
@@ -107,6 +128,7 @@ export function collectCanvasMediaRefs(
     for (const ref of node.data.outputAssets ?? []) {
       if (!isTemplateMedia(ref)) push(ref.kind, ref.relativePath, ref.name);
     }
+    if (node.data.imageMask) push('image', node.data.imageMask.relativePath);
     for (const ref of node.data.inputAssets ?? []) {
       push(ref.kind, ref.relativePath, ref.name);
     }
@@ -128,4 +150,26 @@ export function collectCanvasMediaRefs(
   }
 
   return refs;
+}
+
+export function getOrderedIncomingEntries(
+  canvas: Pick<CanvasDocument, 'nodes' | 'edges'> | undefined,
+  nodeId: string,
+): Array<{ edge: CanvasDocument['edges'][number]; source: CanvasNode }> {
+  if (!canvas) return [];
+  const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+  return canvas.edges
+    .filter((edge) => edge.target === nodeId)
+    .map((edge) => ({ edge, source: byId.get(edge.source) }))
+    .filter(
+      (entry): entry is { edge: CanvasDocument['edges'][number]; source: CanvasNode } =>
+        Boolean(entry.source),
+    )
+    .sort((a, b) => {
+      const dy = a.source.position.y - b.source.position.y;
+      if (Math.abs(dy) > 20) return dy;
+      const dx = a.source.position.x - b.source.position.x;
+      if (dx !== 0) return dx;
+      return a.edge.id.localeCompare(b.edge.id);
+    });
 }

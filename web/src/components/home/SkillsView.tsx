@@ -10,9 +10,11 @@ import RiSearchLine from 'open-design-ui/icons/search-line';
 import { Button, buttonClasses, buttonSizes } from 'open-design-ui/button';
 import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from 'open-design-ui/dropdown';
 import { IconButton } from 'open-design-ui/icon-button';
+import { CreateSkillDialog } from './CreateSkillDialog';
+import { useSkillInstall } from './useSkillInstall';
 import { useNavigate } from 'react-router';
 import {
-  isSkillTextFilePath,
+  isSkillRasterImagePath, isSkillTextFilePath,
   publicSkillTrackingId,
   type SkillCategory,
   type SkillDetail,
@@ -20,7 +22,7 @@ import {
   type SkillRecord,
 } from '@shared/skill-catalog';
 import { LazyStyle } from '@/components/common/LazyStyle';
-import { getSkillDetail, getSkillFile, resolveSkillAssetUrl } from '../../api/skills';
+import { getSkillDetail, getSkillFile, resolveSkillAssetUrl, skillImageUrl } from '../../api/skills';
 import { PortalContainer } from '../../productRoot';
 import { homeTabToPath } from '../../router/paths';
 import { useAppStore } from '../../store/useAppStore';
@@ -112,7 +114,6 @@ export function SkillsView() {
   const refreshSkills = useSkillsStore((s) => s.refreshSkills);
   const syncSkills = useSkillsStore((s) => s.syncSkills);
   const toggleSkillEnabled = useSkillsStore((s) => s.toggleSkillEnabled);
-  const installSkill = useSkillsStore((s) => s.installSkill);
   const installAllSkills = useSkillsStore((s) => s.installAllSkills);
   const importCustomSkill = useSkillsStore((s) => s.importCustomSkill);
   const deleteCustomSkill = useSkillsStore((s) => s.deleteCustomSkill);
@@ -123,7 +124,6 @@ export function SkillsView() {
   const [group, setGroup] = useState<FilterGroupId>('all');
   const [search, setSearch] = useState('');
   const [failedCovers, setFailedCovers] = useState<Record<string, true>>({});
-  const [installingId, setInstallingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Detail modal
@@ -166,23 +166,11 @@ export function SkillsView() {
   }, [importOpen]);
 
   const filteredSkills = useMemo(() => {
-    const activeGroup = FILTER_GROUPS.find((g) => g.id === group);
+    const categories = FILTER_GROUPS.find(g => g.id === group)?.categories;
     const q = search.trim().toLowerCase();
-    return skills.filter((skill) => {
-      if (activeGroup?.categories && !activeGroup.categories.includes(skill.category)) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        skill.titleZh.toLowerCase().includes(q) ||
-        skill.titleEn.toLowerCase().includes(q) ||
-        skill.summaryZh.toLowerCase().includes(q) ||
-        skill.summaryEn.toLowerCase().includes(q) ||
-        skill.slashCommand.toLowerCase().includes(q) ||
-        skill.id.toLowerCase().includes(q) ||
-        skill.tags.some((tag) => tag.toLowerCase().includes(q))
-      );
-    });
+    return skills.filter(skill => (!categories || categories.includes(skill.category)) &&
+      (!q || [skill.titleZh, skill.titleEn, skill.summaryZh, skill.summaryEn, skill.slashCommand, skill.id, ...skill.tags]
+        .some(text => text.toLowerCase().includes(q))));
   }, [skills, group, search]);
 
   const closeDetail = () => {
@@ -258,21 +246,7 @@ export function SkillsView() {
     void navigate(homeTabToPath('home'));
   };
 
-  const handleInstallOne = async (skill: SkillRecord, host: 'agents' | 'claude' = 'agents') => {
-    if (installingId) return;
-    setInstallingId(`${skill.id}:${host}`);
-    try {
-      const ok = await installSkill(skill.id, host);
-      if (ok && detailSkill?.id === skill.id) {
-        const refreshed = useSkillsStore.getState().skills.find((s) => s.id === skill.id);
-        if (refreshed) {
-          setDetailSkill((prev) => (prev ? { ...prev, installedHosts: refreshed.installedHosts } : prev));
-        }
-      }
-    } finally {
-      setInstallingId(null);
-    }
-  };
+  const { confirmation, installingId, handleInstallOne } = useSkillInstall(setDetailSkill);
 
   const handleToggleEnabled = async (skill: SkillRecord) => {
     const updated = await toggleSkillEnabled(skill.id, !skill.enabled);
@@ -312,12 +286,10 @@ export function SkillsView() {
     }
   };
 
-  const detailTextFiles = useMemo(
-    () => (detailSkill ? detailSkill.files.filter((f) => isSkillTextFilePath(f.path)) : []),
-    [detailSkill],
-  );
+  const detailTextFiles = detailSkill?.files.filter(f => detailSkill.origin === 'community' || isSkillTextFilePath(f.path)) ?? [];
 
   const detailCoverSrc = detailSkill ? resolveSkillAssetUrl(detailSkill.coverUrl) : undefined;
+  const community = detailSkill?.origin === 'community';
   const isDetailInstalled = Boolean(detailSkill && detailSkill.installedHosts.length > 0);
   const categoryOptions = useMemo(
     () =>
@@ -359,15 +331,13 @@ export function SkillsView() {
 
           {standalone ? (
             <>
+              <CreateSkillDialog categories={categoryOptions} onCreated={openDetail} />
               <Button
                 type="button"
                 variant="secondary"
                 size="md"
-                onClick={() => setImportOpen(true)}
-                data-testid="skills-import-btn"
-              >
-                {isZh ? '导入' : 'Import'}
-              </Button>
+                onClick={() => setImportOpen(true)} data-testid="skills-import-btn"
+              >{isZh ? '导入' : 'Import'}</Button>
               <Dropdown>
                 <DropdownTrigger
                   render={
@@ -476,7 +446,7 @@ export function SkillsView() {
                 className="otv-skills-card"
                 data-testid={`skill-card-${skill.id}`}
                 data-skill-id={skill.id}
-                data-disabled={skill.enabled ? undefined : 'true'}
+                data-disabled={skill.enabled || skill.origin === 'community' ? undefined : 'true'}
               >
                 <div className="otv-skills-cover" data-testid={`skill-cover-${skill.id}`}>
                   {showImg && coverSrc ? (
@@ -532,7 +502,9 @@ export function SkillsView() {
                         {title}
                       </Button>
                     </h2>
-                    {!skill.enabled ? (
+                    {skill.origin === 'community' ? (
+                      <span className="otv-skills-state-quiet">{t.skillCatalog.community} · {skill.author?.name}</span>
+                    ) : !skill.enabled ? (
                       <span className="otv-skills-state-quiet">{isZh ? '已停用' : 'Off'}</span>
                     ) : skill.origin === 'custom' ? (
                       <span className="otv-skills-state-quiet">{isZh ? '自定义' : 'Custom'}</span>
@@ -540,6 +512,7 @@ export function SkillsView() {
                       <span className="otv-skills-slash-quiet">{skill.slashCommand}</span>
                     )}
                   </div>
+                  {skill.updateState && <span className="otv-skills-state-quiet">{t.skillCatalog[skill.updateState]}</span>}
                   <p className="otv-skills-card-desc" title={summary}>
                     {summary}
                   </p>
@@ -598,6 +571,14 @@ export function SkillsView() {
                 </div>
 
                 <div className="otv-skills-guide" data-testid="skill-guide">
+                  {community && isDetailInstalled && <p>{t.skillCatalog.local}</p>}
+                  {detailSkill.updateState && <p>{t.skillCatalog[detailSkill.updateState]}</p>}
+                  {community && (
+                    <section className="otv-skills-guide-section">
+                      <h3 className="otv-skills-guide-heading">{t.skillCatalog.community} · {detailSkill.author?.name}</h3>
+                      <p>{t.skillCatalog.offline}</p>
+                    </section>
+                  )}
                   {((isZh
                     ? detailSkill.applicableScenariosZh
                     : detailSkill.applicableScenariosEn) ?? []).length > 0 && (
@@ -759,7 +740,9 @@ export function SkillsView() {
                       <div className="otv-skills-loading">
                         <RiLoader4Line size={18} className="otv-spin" aria-hidden="true" />
                       </div>
-                    ) : rawMode ? (
+                    ) : community && isSkillRasterImagePath(activeFilePath) ? (
+                      <img src={skillImageUrl(detailSkill.id, activeFilePath)} alt={activeFilePath} className="otv-skills-cover-img" />
+                    ) : rawMode || activeFilePath.endsWith('.svg') ? (
                       <pre className="otv-code-block otv-skill-source-pre" data-testid="skill-source-code">{activeFileContent}</pre>
                     ) : (
                       <SkillMarkdownView content={activeFileContent} filePath={activeFilePath} />
@@ -840,7 +823,7 @@ export function SkillsView() {
                         />
                         <DropdownContent
                           container={detailDialogRef}
-                          placement="bottom-end"
+                          placement="bottom-end" positionMethod="fixed"
                           positionerClassName="otv-od-positioner"
                         >
                           <DropdownItem
@@ -849,7 +832,7 @@ export function SkillsView() {
                           >
                             {isZh ? '安装到 Claude Code' : 'Install to Claude Code'}
                           </DropdownItem>
-                          <DropdownItem onClick={() => void handleToggleEnabled(detailSkill)}>
+                          <DropdownItem disabled={community && !detailSkill.enabled && !detailSkill.currentInstall} onClick={() => void handleToggleEnabled(detailSkill)}>
                             {detailSkill.enabled
                               ? isZh
                                 ? '停用此技能'
@@ -874,10 +857,12 @@ export function SkillsView() {
                       type="button"
                       variant="secondary"
                       size="lg"
+                      data-testid="skill-install"
                       loading={installingId === `${detailSkill.id}:agents`}
                       onClick={() => void handleInstallOne(detailSkill, 'agents')}
                     >
-                      {isDetailInstalled
+                      {detailSkill.overwriteHosts?.includes('agents') ? t.skillCatalog.overwrite
+                        : community && !isDetailInstalled ? t.skillCatalog.install : isDetailInstalled
                         ? isZh
                           ? '重新同步到本机 Agent'
                           : 'Re-sync to local Agent'
@@ -893,6 +878,7 @@ export function SkillsView() {
         )}
       </dialog>
 
+      {confirmation}
       {/* Import Dialog */}
       {standalone && (
         <dialog
@@ -924,9 +910,9 @@ export function SkillsView() {
             <div className="otv-skills-field">
               <span className="otv-skills-field-label">{isZh ? '分类' : 'Category'}</span>
               <SelectDropdown
-                value={importCategory}
-                options={categoryOptions}
+                value={importCategory} options={categoryOptions}
                 ariaLabel={isZh ? '分类' : 'Category'}
+                menuStyle={{ minWidth: 'var(--anchor-width)', maxWidth: 'var(--anchor-width)' }}
                 onValueChange={(v) => setImportCategory(v as SkillCategory)}
               />
             </div>

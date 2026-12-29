@@ -41,7 +41,8 @@ test('accepts hosted Streamable HTTP MCP clients and publishes MilBee-compatible
     outputSchema?: { $schema?: string; type?: string };
   }> } };
   assert.equal(catalog.result.tools[0].inputSchema.$schema, 'https://json-schema.org/draft/2020-12/schema');
-  assert.equal(catalog.result.tools.length, 49);
+  assert.equal(catalog.result.tools.length, 50);
+  assert.ok(catalog.result.tools.some(tool => tool.name === 'opentv_validate_canvas'));
   for (const tool of catalog.result.tools) {
     assert.ok(tool.outputSchema, `${tool.name} must publish an output schema`);
     assert.equal(tool.outputSchema.$schema, 'https://json-schema.org/draft/2020-12/schema');

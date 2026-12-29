@@ -7,33 +7,6 @@ export type RemakeCastSource = 'upload' | 'generated' | 'library';
 
 export type RemakeLibraryKind = 'character' | 'image' | 'prop' | 'scene';
 
-export type RemakeHorizontalPosition = 'left' | 'center' | 'right';
-
-export interface RemakeFaceBox {
-  /** Normalized coordinates (0..1) relative to shot frame width/height. */
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface RemakeRoleOccurrence {
-  shotIndex: number;
-  box: RemakeFaceBox;
-  position: RemakeHorizontalPosition;
-}
-
-export interface RemakeDetectedRole {
-  id: string;
-  label: string;
-  cropUrl: string;
-  occurrences: RemakeRoleOccurrence[];
-  shotIndices: number[];
-  /** Null means keep the original person in the footage unchanged. */
-  replacementCastId: string | null;
-  source: 'auto' | 'manual';
-}
-
 export interface RemakeSample {
   id: string;
   title: string;
@@ -71,169 +44,6 @@ export interface RemakeCastMember {
   createdAt: string;
 }
 
-export type RemakeStageStatus = 'idle' | 'running' | 'completed' | 'error';
-
-export type RemakeKeyframeStatus = RemakeStageStatus;
-export type RemakeVideoStatus = RemakeStageStatus;
-export type RemakeTtsStatus = RemakeStageStatus;
-
-export interface RemakeStoryBeat {
-  index: number;
-  beatSummary: string;
-  dialogue: string;
-  visualPrompt: string;
-  cameraMood: string;
-}
-
-export interface RemakeShotState extends RemakeStoryBeat {
-  startSec: number;
-  endSec: number;
-  durationSec: number;
-  origFrameUrl: string;
-  origClipUrl: string;
-  origAudioUrl: string | null;
-  cloneFrameUrl: string | null;
-  cloneVideoUrl: string | null;
-  ttsAudioUrl: string | null;
-  keepOriginal: boolean;
-  keyframeStatus: RemakeKeyframeStatus;
-  videoStatus: RemakeVideoStatus;
-  ttsStatus: RemakeTtsStatus;
-  errorCode?: string;
-  error?: string;
-  imageModelUsed?: string;
-  videoModelUsed?: string;
-  audioModelUsed?: string;
-}
-
-export type RemakeShotPatch = Partial<
-  Pick<
-    RemakeShotState,
-    'keepOriginal' | 'beatSummary' | 'dialogue' | 'visualPrompt' | 'cameraMood'
-  >
->;
-
-export type RemakeJobKind =
-  | 'deconstruct'
-  | 'keyframes'
-  | 'videos'
-  | 'audition'
-  | 'render_full';
-
-export type RemakeJobStatus =
-  | 'queued'
-  | 'running'
-  | 'pausing'
-  | 'paused'
-  | 'cancelling'
-  | 'cancelled'
-  | 'completed'
-  | 'error';
-
-export type RemakeJobPhase =
-  | 'download'
-  | 'detect'
-  | 'extract'
-  | 'rewrite'
-  | 'tts'
-  | 'keyframes'
-  | 'videos'
-  | 'stitch'
-  | 'compare'
-  | 'done';
-
-export interface RemakeJob {
-  id: string;
-  projectId: string;
-  kind: RemakeJobKind;
-  status: RemakeJobStatus;
-  phase: RemakeJobPhase;
-  shotIndices: number[];
-  activeShotIndices: number[];
-  completedShotIndices: number[];
-  failedShotIndices: number[];
-  completedUnits: number;
-  totalUnits: number;
-  concurrency: number;
-  etaSec: number | null;
-  error?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface RemakeUsage {
-  imageCalls: number;
-  videoCalls: number;
-  audioCalls: number;
-  textCalls: number;
-  totalVideoSec: number;
-  reusedOriginalShots: number;
-  knownEstimatedUsd: number;
-  unknownCostCalls: number;
-  estimatedUsd: number | null;
-}
-
-export interface RemakeEstimate {
-  shotCount: number;
-  activeShotCount: number;
-  reusedOriginalCount: number;
-  imageCalls: number;
-  videoCalls: number;
-  audioCalls: number;
-  totalVideoSec: number;
-  estimatedUsd: number | null;
-  estimatedDurationSec: number;
-  pricingNote: string;
-}
-
-export type RemakeSessionStatus =
-  | 'processing'
-  | 'deconstructed'
-  | 'keyframes_ready'
-  | 'audition_ready'
-  | 'completed'
-  | 'error';
-
-export type RemakeFaceDetectionStatus = 'ready' | 'empty' | 'unavailable';
-
-export interface RemakeSession {
-  projectId: string;
-  canvasId: string;
-  title: string;
-  mode: RemakeMode;
-  aspectRatio: '9:16' | '16:9' | '1:1';
-  durationSec: number;
-  sourceKind: 'upload' | 'url' | 'sample';
-  sourceUrlLabel?: string;
-  sourceVideoUrl: string;
-  actorPhotoUrl: string | null;
-  cast: RemakeCastMember[];
-  activeCastId: string | null;
-  roles: RemakeDetectedRole[];
-  faceDetectionStatus: RemakeFaceDetectionStatus;
-  episodeNumber: number;
-  seriesId: string | null;
-  nextEpisodeCanvasId: string | null;
-  actorPrompt: string;
-  storyPremise: string;
-  customTweak: string;
-  voiceId: string | null;
-  rewriteSource: 'llm' | 'template' | null;
-  imageModel: string;
-  videoModel: string;
-  audioModel: string;
-  shots: RemakeShotState[];
-  finalVideoUrl: string | null;
-  compareVideoUrl: string | null;
-  job: RemakeJob | null;
-  usage: RemakeUsage;
-  estimate: RemakeEstimate;
-  status: RemakeSessionStatus;
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface RemakeCapabilities {
   urlDownloadSupported: boolean;
   ytDlpAvailable: boolean;
@@ -245,6 +55,7 @@ export interface RemakeCapabilities {
   defaultVideoConcurrency: number;
   ttsAvailable: boolean;
   textRewriteAvailable: boolean;
+  imageProviderId?: string;
   imageModel: string;
   videoModel: string;
   audioModel: string;
@@ -343,6 +154,8 @@ export interface AdaptedCharacterSpec {
   voiceStyle: string;
   libraryItemId?: string;
   photoUrl?: string;
+  portraitProviderId?: string;
+  portraitModel?: string;
 }
 
 export interface AdaptedSceneSpec {
@@ -378,6 +191,10 @@ export interface AdaptedShotSpec {
 
 export interface AdaptDraft {
   videoModelMode?: 'auto' | 'fixed';
+  imageProviderId?: string;
+  imageModel?: string;
+  imageChoiceUpdatedAt?: number;
+  imageChoicePendingSync?: boolean;
   analysisId: string;
   runId?: string;
   revision?: number;
@@ -407,7 +224,9 @@ export interface AdaptWorkflowResult {
   autoRetake?: boolean;
   directVideo?: boolean;
   runId?: string;
+  imageProviderId?: string;
   imageModel?: string;
+  imageChoiceUpdatedAt?: number;
   videoModel?: string;
   audioModel?: string;
   audioSyncMode?: 'native' | 'tts';
@@ -470,3 +289,8 @@ export interface AdaptSessionDetail {
 export interface AdaptLookupResult {
   match: AdaptSessionSummary | null;
 }
+
+export type AdaptProductionConfig = import('./types.ts').AdaptProductionSettings & {
+  imageProviderId?: string;
+  imageChoiceUpdatedAt?: number;
+};

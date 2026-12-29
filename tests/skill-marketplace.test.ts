@@ -13,6 +13,7 @@ import { type Page } from 'puppeteer-core';
 import { publishSkillCatalogToR2 } from '../scripts/publish-skills-r2.ts';
 import {
   DEFAULT_SKILLS_DIR,
+  distributionManifest,
   validateRepositorySkillCatalog,
 } from '../scripts/skills-catalog.ts';
 import { buildTurnContext } from '../server/agents/turn-context.ts';
@@ -54,7 +55,10 @@ describe('OpenDesign TV Skill Marketplace MVP Tests', () => {
     assert.equal(result.ok, true, result.ok ? '' : result.errors.join('\n'));
     if (!result.ok) return;
 
-    assert.ok(result.skillCount >= 12 && result.skillCount <= 20, `Expected 12-20 skills, got ${result.skillCount}`);
+    // The automatic distribution excludes community guides that users install individually.
+    const distributed = distributionManifest(result.manifest).skills;
+    assert.ok(distributed.length >= 12 && distributed.length <= 20, `Expected 12-20 official skills, got ${distributed.length}`);
+    assert.deepEqual(distributed.map(s => s.id), result.manifest.skills.filter(s => s.author?.official).map(s => s.id));
     assert.ok(result.fileCount > result.skillCount, 'Expected multi-file skill packages with references/');
 
     const presentCategories = new Set(result.manifest.skills.map((s) => s.category));
@@ -88,6 +92,25 @@ describe('OpenDesign TV Skill Marketplace MVP Tests', () => {
     // Schema rejects duplicate ids & malformed manifests
     const badCheck = validateSkillCatalogManifest({ schemaVersion: 2 });
     assert.equal(badCheck.ok, false);
+  });
+
+  it('mounts the complete Stage 3D blocking guide alongside choreography only after installation', async () => {
+    const root = await makeTempDir('opentv-blocking-');
+    const userHome = path.join(root, 'user');
+    const store = new SkillStore({
+      repoSkillsDir: DEFAULT_SKILLS_DIR,
+      homeDir: path.join(root, 'state'),
+      sourceMode: 'repository',
+      env: { HOME: userHome, USERPROFILE: userHome },
+    });
+    const id = 'stage3d-action-blocking';
+    const request = '/stage-blocking Rehearse a near miss.';
+    assert.deepEqual((await store.buildMountedSkillsContext([], request)).skills, []);
+    await store.installSkillsToHost({ skillIds: [id] });
+    const mounted = await store.buildMountedSkillsContext(['action-choreography-director'], request);
+    assert.equal(mounted.skills.find(skill => skill.id === id)?.executionBoundary, 'canvas-confirm');
+    const guide = await readFile(path.join(DEFAULT_SKILLS_DIR, id, 'SKILL.md'), 'utf8');
+    assert.ok(mounted.promptBlock.includes(guide.trim()));
   });
 
   it('supports hosted R2/CDN catalog fetch, SHA-256 tamper rejection, offline disk cache, and cold bundled fallback', async () => {
@@ -151,7 +174,7 @@ describe('OpenDesign TV Skill Marketplace MVP Tests', () => {
       const listed = await store.listCatalog();
       assert.equal(listed.source.mode, 'hosted');
       assert.equal(listed.source.stale, false);
-      assert.equal(listed.skills.length, repoCheck.skillCount);
+      assert.equal(listed.skills.length, repoCheck.manifest.skills.filter(s => s.author?.official === true).length);
 
       // Tampered remote blob MUST fail SHA-256 integrity verification
       tamperNextBlob = true;
@@ -211,7 +234,7 @@ describe('OpenDesign TV Skill Marketplace MVP Tests', () => {
     assert.equal(offlineList.source.mode, 'cached');
     assert.equal(offlineList.source.stale, true);
     assert.ok(offlineList.source.warning?.includes('offline disk cache'));
-    assert.equal(offlineList.skills.length, repoCheck.skillCount);
+    assert.equal(offlineList.skills.length, repoCheck.manifest.skills.filter(s => s.author?.official === true).length);
 
     const cachedFile = await offlineStore.readSkillFileBytes('cinematic-shot-designer', 'SKILL.md');
     assert.ok(cachedFile.bytes.toString('utf8').includes('Cinematic Shot Designer'));
@@ -227,7 +250,7 @@ describe('OpenDesign TV Skill Marketplace MVP Tests', () => {
     const coldList = await coldStore.listCatalog({ refresh: true });
     assert.equal(coldList.source.mode, 'bundled-fallback');
     assert.equal(coldList.source.stale, true);
-    assert.equal(coldList.skills.length, repoCheck.skillCount);
+    assert.equal(coldList.skills.length, repoCheck.manifest.skills.length);
   });
 
   it('publishes immutable blobs, snapshot, and moving pointer in scripts/publish-skills-r2.ts with readback verification', async () => {
@@ -943,6 +966,42 @@ describe('OpenDesign TV Skill Marketplace MVP Tests', () => {
         },
         { timeout: 10_000 },
       );
+
+      const community = 'romance-reaction-pacing';
+      const installed = path.join(tmpRoot, 'user-home', '.agents', 'skills', community, 'SKILL.md');
+      const credit = /(?:社区投稿|Community) · YichengQiao/;
+      assert.match(await page.$eval(`[data-testid="skill-card-${community}"]`, el => el.textContent ?? ''), credit);
+      await page.click(`[data-testid="skill-detail-btn-${community}"]`);
+      await page.waitForSelector('[data-testid="skill-guide"]');
+      assert.match(await page.$eval('[data-testid="skill-guide"]', el => el.textContent ?? ''), credit);
+      await page.click('[data-testid="skill-source-details"] summary');
+      await page.click('[data-testid="skill-view-mode-raw"]');
+      const source = await page.$eval('[data-testid="skill-source-code"]', el => el.textContent);
+      assert.equal(source, await readFile(path.join(DEFAULT_SKILLS_DIR, community, 'SKILL.md'), 'utf8'));
+      assert.ok(!existsSync(installed));
+      await page.click('[data-testid="skill-install"]');
+      await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('[data-testid="skill-detail-use-btn"]')?.disabled);
+      assert.equal(await readFile(installed, 'utf8'), source);
+      await page.keyboard.press('Escape');
+
+      await page.click(`[data-testid="skill-detail-btn-${community}"]`);
+      await page.waitForSelector('[data-testid="skill-install"]');
+      // An external edit after opening the detail must lead from 409 to confirmation.
+      await writeFile(installed, 'my local guide');
+      const conflict = page.waitForResponse(res => res.url().endsWith('/install') && res.status() === 409);
+      await page.click('[data-testid="skill-install"]');
+      await conflict;
+      await page.waitForSelector('[data-testid="skill-overwrite-dialog"][open]', { timeout: 5000 });
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'skill-keep');
+      await page.click('[data-testid="skill-keep"]');
+      assert.equal(await readFile(installed, 'utf8'), 'my local guide');
+      assert.match(await page.$eval('[data-testid="skill-install"]', el => el.textContent ?? ''), /覆盖并更新|Overwrite and update/);
+      await page.click('[data-testid="skill-install"]');
+      await page.waitForSelector('[data-testid="skill-overwrite-dialog"][open]');
+      await page.click('[data-testid="skill-replace"]');
+      await page.waitForFunction(() => /重新同步|Re-sync/.test(document.querySelector('[data-testid="skill-install"]')?.textContent ?? ''));
+      assert.equal(await readFile(installed, 'utf8'), source);
+      await page.keyboard.press('Escape');
 
       // A successful HTTP response can still mean that the live refresh failed.
       await refreshFromMarket(page);

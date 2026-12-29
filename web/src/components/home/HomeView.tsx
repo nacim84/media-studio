@@ -1,4 +1,4 @@
-import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiArrowUpLine from 'open-design-ui/icons/arrow-up-line';
 import RiAtLine from 'open-design-ui/icons/at-line';
@@ -7,21 +7,16 @@ import RiBrainLine from 'open-design-ui/icons/brain-line';
 import RiCloseLine from 'open-design-ui/icons/close-line';
 import RiCompass3Line from 'open-design-ui/icons/compass-3-line';
 import RiEqualizerLine from 'open-design-ui/icons/equalizer-line';
-import RiFileZipLine from 'open-design-ui/icons/file-zip-line';
 import RiFilmLine from 'open-design-ui/icons/film-line';
-import RiFolderAddLine from 'open-design-ui/icons/folder-add-line';
 import RiFolderFill from 'open-design-ui/icons/folder-fill';
 import RiFolderOpenLine from 'open-design-ui/icons/folder-open-line';
 import RiFolderUploadLine from 'open-design-ui/icons/folder-upload-line';
 import RiMagicLine from 'open-design-ui/icons/magic-line';
 import RiShieldCheckLine from 'open-design-ui/icons/shield-check-line';
 import RiSlashCommands2 from 'open-design-ui/icons/slash-commands-2';
-import RiStackLine from 'open-design-ui/icons/stack-line';
 import RiUpload2Line from 'open-design-ui/icons/upload-2-line';
 import { Button } from 'open-design-ui/button';
-import { PortalContainer } from '../../productRoot';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from 'open-design-ui/dropdown';
 import { useNavigate } from 'react-router';
 import type { AgentPermissionMode } from '@shared/agent-types';
 import { getAgentModelItems } from '@shared/agent-utils';
@@ -59,8 +54,11 @@ import {
   getFileVisualKind,
 } from '../../utils/composerFiles';
 import { FeaturedTemplateWall } from './FeaturedTemplateWall';
+import { HomeImportMenu } from './HomeImportMenu';
+import { homePrompt } from './homePrompt';
 import { HomeExamples } from './HomeExamples';
 import { HomeSeedanceBanner } from './HomeSeedanceBanner';
+import { ProjectListNotice } from './ProjectListNotice';
 import { RecentProjects } from './RecentProjects';
 
 interface StagedLocalFile extends ComposerAttachmentItem {
@@ -90,7 +88,6 @@ export function HomeView() {
   const createProject = useAppStore((s) => s.createProject);
   const importing = useAppStore(s => s.jobs.find(j => j.kind === 'import' && !j.finishedAt));
   const importProjectZip = useAppStore((s) => s.importProjectZip);
-  const openModal = useAppStore((s) => s.openModal);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const discoveredAgents = allLocalAgents.length > 0 ? allLocalAgents : localAgents;
@@ -110,20 +107,17 @@ export function HomeView() {
   // Show the submitted draft while setup awaits confirmation without copying it to the signed-in account.
   const setupPrompt = useAppStore(s => s.modal?.kind === 'provider-setup' && s.modal.pendingAction?.kind === 'home-launch'
     ? s.modal.pendingAction.draft.content : undefined);
-  const savedPrompt = useMemo(() => {
-    try { return storageKey && drafts.get(storageKey); }
-    catch { return null; }
-  }, [drafts, storageKey]);
-  const prompt = texts[scope] ?? savedPrompt ?? '';
+  const draft = useMemo(() => homePrompt(drafts, scope, storageKey), [drafts, scope, storageKey]);
+  const savedPrompt = useMemo(() => draft.read(), [draft]);
+  const prompt = texts[scope] ?? savedPrompt;
   const [draftTracking] = useState(createHomeDraftTracking);
   const composingRef = useRef<boolean>(false);
   const setPrompt = useCallback((next: React.SetStateAction<string>) => {
     const value = typeof next === 'function' ? next(prompt) : next;
     // Acceptance may arrive after navigation unmounted the composer.
-    try { if (storageKey) drafts.set(storageKey, value); }
-    catch { /* Keep editing in memory if storage is full or disabled. */ }
+    draft.write(value);
     updateTexts(prev => ({ ...prev, [scope]: value }));
-  }, [scope, storageKey, drafts, prompt]);
+  }, [scope, draft, prompt]);
   const example = useExampleReplacement(scope, { title: '', text: prompt }, next => setPrompt(next.text));
   const markDraftEditedIfNeeded = (value: string) => {
     if (composingRef.current) return;
@@ -530,11 +524,6 @@ export function HomeView() {
       ...(filesToUpload.length > 0 ? { attachment_count: filesToUpload.length } : {}),
       ...(safeModel ? { model_id: safeModel } : {}),
     });
-    const effectivePrompt =
-      trimmedPrompt ||
-      (isZh
-        ? `请查看并处理我上传的文件（${filesToUpload.map((f) => f.name).join('、')}）。`
-        : `Please inspect and work with my attached file(s): ${filesToUpload.map((f) => f.name).join(', ')}.`);
     const activeMentions = mentions.length > 0 ? mentions : undefined;
     const explicitSettings =
       lastAgentSelection && lastAgentSelection.agentId === selectedAgentId
@@ -548,10 +537,6 @@ export function HomeView() {
     const effectivePermissionMode =
       localPermissionMode ?? userSettings.permissionMode ?? 'auto';
     const effectiveReasoning = selectedReasoning ?? userSettings.defaultAgent?.reasoning;
-    const options = {
-      permissionMode: effectivePermissionMode,
-      reasoning: effectiveReasoning,
-    };
     if (needsProviderSetupForAgent(selectedAgentId, accountStatus, providers, bootstrapped)) {
       useAppStore.setState({
         modal: {
@@ -560,7 +545,7 @@ export function HomeView() {
             kind: 'home-launch',
             draftId,
             draft: {
-              content: effectivePrompt,
+              content: trimmedPrompt,
               mode: executionMode,
               permissionMode: effectivePermissionMode,
               reasoning: effectiveReasoning,
@@ -578,6 +563,8 @@ export function HomeView() {
             onAccepted: () => {
               setPrompt('');
               draftTracking.reset(scope);
+              setMentions([]);
+              clearStagedFiles();
             },
           },
         },
@@ -602,8 +589,8 @@ export function HomeView() {
         name: shortTitle || (isZh ? 'AI 创作项目' : 'AI Studio Project'),
         kind: 'short-drama',
         aspectRatio,
-        description: effectivePrompt,
-        initialPrompt: effectivePrompt,
+        description: trimmedPrompt,
+        initialPrompt: trimmedPrompt,
         draftId,
         initialFiles: filesToUpload.length ? filesToUpload : undefined,
         launchAgent: true,
@@ -747,9 +734,7 @@ export function HomeView() {
           }}
           data-testid="new-canvas-card"
         >
-          <span className="otv-hero-plus-tile" aria-hidden="true">
-            <RiAddLine size={22} />
-          </span>
+          <span className="otv-hero-plus-tile" aria-hidden="true"><RiAddLine size={22} /></span>
           <span className="otv-hero-title">{t.home.newCanvasTitle}</span>
         </Button>
 
@@ -817,8 +802,9 @@ export function HomeView() {
             }}
           />
         </div>
-        {projects.length > 0 && <RecentProjects projects={projects} />}
+        <RecentProjects projects={projects} />
       </section>
+      <ProjectListNotice />
 
       <section className="otv-home-agent-band" aria-label={t.home.composerAgentBadge}>
         <div className="otv-home-agent-inner">
@@ -978,7 +964,7 @@ export function HomeView() {
                   void handleComposerLaunch();
                 }
               }}
-              data-testid="home-composer-input"
+              data-testid="home-composer-input" data-draft-ready={Boolean(storageKey)}
             />
             <div className="otv-composer-controls">
               <div
@@ -986,81 +972,9 @@ export function HomeView() {
                 role="group"
                 aria-label={t.home.creationSettings}
               >
-                <Dropdown
-                  onOpenChange={(open) => {
-                    if (open) trackUiClick('home_composer', 'open_import_menu');
-                  }}
-                >
-                  <DropdownTrigger
-                    render={
-                      <IconButton
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="rounded-full"
-                        disabled={busy}
-                        title={t.home.importLocalTitle}
-                        aria-label={t.home.importLocalTitle}
-                        data-testid="home-import-menu"
-                        icon={<RiAddLine size={20} aria-hidden="true" />}
-                      />
-                    }
-                  />
-                  <DropdownContent container={use(PortalContainer)} placement="bottom-start" positionerClassName="otv-od-positioner">
-                    <DropdownItem
-                      data-testid="home-attach-files"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'attach_files', { trigger: 'composer_menu' });
-                        attachFilesInputRef.current?.click();
-                      }}
-                    >
-                      <RiAttachment2 size={15} aria-hidden="true" />
-                      {t.home.attachFilesMenuItem}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="home-attach-folder"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'attach_folder', { trigger: 'composer_menu' });
-                        attachFolderInputRef.current?.click();
-                      }}
-                    >
-                      <RiFolderUploadLine size={15} aria-hidden="true" />
-                      {t.home.attachFolderMenuItem}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="home-import-files"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'import_files_to_canvas', {
-                          trigger: 'composer_menu',
-                        });
-                        filesInputRef.current?.click();
-                      }}
-                    >
-                      <RiStackLine size={15} aria-hidden="true" />
-                      {t.home.importFilesMenuItem}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="link-folder-btn"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'link_folder');
-                        openModal('link-folder');
-                      }}
-                    >
-                      <RiFolderAddLine size={15} aria-hidden="true" />
-                      {t.home.linkFolder}
-                    </DropdownItem>
-                    <DropdownItem
-                      data-testid="home-import-zip"
-                      onClick={() => {
-                        trackUiClick('home_composer', 'import_zip');
-                        zipInputRef.current?.click();
-                      }}
-                    >
-                      <RiFileZipLine size={15} aria-hidden="true" />
-                      {t.home.importZip}
-                    </DropdownItem>
-                  </DropdownContent>
-                </Dropdown>
+                <HomeImportMenu key={scope} busy={busy} filesInputRef={filesInputRef} zipInputRef={zipInputRef}
+                  attachFilesInputRef={attachFilesInputRef} attachFolderInputRef={attachFolderInputRef}
+                  onInsert={text => setPrompt(previous => previous ? previous + '\n' + text : text)} />
                 <input
                   ref={attachFilesInputRef}
                   type="file"
