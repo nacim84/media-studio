@@ -19,6 +19,7 @@ const errors = {
   render_failed: 'The isolated Blender worker could not render this scene.',
   render_timeout: 'The isolated Blender render exceeded 25 minutes.',
 } as const;
+const planningMinutes = 10;
 const maxBytes = 256 * 1024;
 const maxOutput = 50 * 1024 ** 2;
 let busy = false;
@@ -73,9 +74,12 @@ export async function renderAstraScene(req: VideoGenerationRequest, client: Code
     req.onProgressUpdate?.(8, 'Designing the scene with GPT-6.3 Astra');
     try {
       await runCommand(command.bin, command.args, { cwd: temp, env: { ...client.env, ...command.spawnOptions?.env },
-        signal: req.signal, input: JSON.stringify({ prompt }), timeout: 180_000, maxBuffer: 1024 ** 2 });
-    } catch {
+        signal: req.signal, input: JSON.stringify({ prompt }), timeout: planningMinutes * 60_000, maxBuffer: 1024 ** 2 });
+    } catch (error) {
       req.signal?.throwIfAborted();
+      if ((error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+        throw new Error(`Astra scene planning exceeded ${planningMinutes} minutes. Blender rendering did not start.`);
+      }
       throw new Error('Astra scene planning failed. Check GPT-6.3 Astra access and Codex limits on the OpenTV host.');
     }
     let payload: string;

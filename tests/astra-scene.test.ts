@@ -11,6 +11,7 @@ import type { CanvasNode } from '../shared/types.ts';
 import { runCommand } from '../server/child-processes.ts';
 import { probeMedia, resolveMediaBinaries, videoEncoderArgs } from '../server/media/ffmpeg.ts';
 import { ProjectStore } from '../server/projects/store.ts';
+import { renderAstraScene } from '../server/providers/astra-scene.ts';
 import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { defaultModelChoices } from '../web/src/platform/models.ts';
@@ -31,6 +32,26 @@ test('Astra scene preflight rejects media, audio and non-pilot specs', () => {
   for (const data of [{ generateAudio: true }, { resolution: '720p' }, { batchCount: 2 }]) {
     assert.equal(validateResolvedNodeInputs({ ...input, node: { ...node, data: { ...node.data, ...data } } })?.code, 'video_astra_scene_input');
   }
+});
+
+test('Astra allows ten minutes for planning and reports a timeout before queuing Blender', { skip: process.platform === 'win32', timeout: 5000 }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opentv-test-astra-timeout-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const bin = path.join(root, 'codex');
+  await writeFile(bin, `#!${process.execPath}\nsetInterval(() => {}, 1000);`, { mode: 0o700 });
+  await writeFile(path.join(root, 'worker.json'), '{"version":1}');
+  const schedule = setTimeout;
+  let deadline = 0;
+  t.mock.method(globalThis, 'setTimeout', (fire: () => void, ms: number) => {
+    if (ms < 60_000) return schedule(fire, ms);
+    deadline = ms;
+    return schedule(fire, 1);
+  });
+  await assert.rejects(renderAstraScene({ prompt }, {
+    bin, home: root, env: { HOME: root }, authStore: 'file', ffmpeg: '', astraQueue: root,
+  }), /planning exceeded 10 minutes/);
+  assert.equal(deadline, 10 * 60_000);
+  assert.deepEqual((await readdir(root)).sort(), ['codex', 'worker.json']);
 });
 
 test('Astra scene is explicit and saves the isolated worker result through the Video node', { skip, timeout: 25_000 }, async t => {
