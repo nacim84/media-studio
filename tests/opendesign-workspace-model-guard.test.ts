@@ -1867,9 +1867,13 @@ test('OPEND-7403: accepted video survives a local timeout, restart, workspace sw
     model: 'opendesign:magi-2', mode: 'image-to-video', resolution: '1080p', durationSec: 5,
   } });
   timeoutNextVideo(t, state, 1, 'queued');
-  const { jobId } = await (await run(false)).json();
-  await t.waitFor(async () => assert.ok((await read()).videoOrders?.length), { timeout: 10000 });
-  const accepted = (await read()).videoOrders![0];
+  const response = await run(false);
+  const result = await response.json();
+  assert.ok(response.ok && result.jobId, JSON.stringify(result));
+  const { jobId } = result;
+  await t.waitFor(async () => assert.ok((await read()).videoOrders?.length || studio.executor.getJob(jobId)?.finishedAt), { timeout: 10000 });
+  const accepted = (await read()).videoOrders?.[0];
+  assert.ok(accepted, studio.executor.getJob(jobId)?.error ?? 'No accepted video order was saved');
   assert.equal(accepted.taskId, 'vid-task-1');
   assert.deepEqual([accepted.take.modelId, accepted.take.resolution, accepted.take.durationSec], ['opendesign:magi-2', '1080p', 5]);
   assert.match(accepted.taskUrl!, /\/api\/v1\/media\/videos\/tasks\/vid-task-1$/);

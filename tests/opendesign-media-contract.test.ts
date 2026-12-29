@@ -829,7 +829,9 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
     );
   });
 
-  it('preserves audio/aac at both upload init and storage PUT for ID3-tagged AAC files', async () => {
+  it('preserves audio MIME type and payload length when Undici handles the storage PUT', async () => {
+    // Agent providers load the installed Undici dispatcher before media uploads in the same process.
+    await import('undici');
     const id3TaggedAac = Buffer.from(
       'SUQzBAAAAAAAMFRJVDIAAAADAAADdABUU1NFAAAADwAAA0xhdmY2My4xNi4xMDAAAAAAAAAAAAAAAP/xbEADn/zeAgBMYXZjNjMuMjQuMTAwAAAAQA7/8WxAAX/8AAAgBw==',
       'base64',
@@ -840,7 +842,7 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
     await writeFile(aacPath, id3TaggedAac);
     await writeFile(mp3Path, VALID_MP3_BUFFER);
 
-    const seen: Array<{ stage: 'init' | 'put'; mimeType?: string }> = [];
+    const seen: Array<{ stage: 'init' | 'put'; mimeType?: string; contentLength?: number }> = [];
     const server = http.createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -855,7 +857,7 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
         return;
       }
       if (req.method === 'PUT' && req.url === '/storage/put') {
-        seen.push({ stage: 'put', mimeType: req.headers['content-type'] });
+        seen.push({ stage: 'put', mimeType: req.headers['content-type'], contentLength: Number(req.headers['content-length']) });
         res.writeHead(200);
         res.end();
         return;
@@ -878,7 +880,7 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
       assert.equal(aacAssetId, 'asset-audio-1');
       assert.deepEqual(seen, [
         { stage: 'init', mimeType: 'audio/aac' },
-        { stage: 'put', mimeType: 'audio/aac' },
+        { stage: 'put', mimeType: 'audio/aac', contentLength: id3TaggedAac.length },
       ]);
 
       seen.length = 0;
@@ -886,7 +888,7 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
       assert.equal(mp3AssetId, 'asset-audio-1');
       assert.deepEqual(seen, [
         { stage: 'init', mimeType: 'audio/mpeg' },
-        { stage: 'put', mimeType: 'audio/mpeg' },
+        { stage: 'put', mimeType: 'audio/mpeg', contentLength: VALID_MP3_BUFFER.length },
       ]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

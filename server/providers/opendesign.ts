@@ -2482,7 +2482,7 @@ export async function uploadOpenDesignReference(
 
     const putRes = await fetch(created.upload_url, {
       method: 'PUT',
-      headers: { 'Content-Type': mimeType, 'Content-Length': String(bytes.length) },
+      headers: { 'Content-Type': mimeType },
       body: bytes as unknown as BodyInit,
       signal: signal ?? AbortSignal.timeout(60_000),
     });
