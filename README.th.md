@@ -133,11 +133,12 @@ Use OpenTV MCP tools and opentv://skills/short-drama to create a 9:16 cyberpunk 
 
 ### 3. Production Skills ที่มีมาให้
 
-อยู่ในโฟลเดอร์ [`skills/`](skills/) และเปิดให้ใช้งานเป็น MCP Resources 5 รายการ (บวกสถานะแคนวาสแบบสด `opentv://project/current/canvas`):
+อยู่ในโฟลเดอร์ [`skills/`](skills/) และเปิดให้ใช้งานเป็น MCP Resources 6 รายการ (บวกสถานะแคนวาสแบบสด `opentv://project/current/canvas`):
 - **`opentv-director`** (`opentv://skills/director`): DAG บนแคนวาสไร้ขอบเขต, การล็อกเอนทิตี และการควบคุมหลายเทค
 - **`opentv-short-drama`** (`opentv://skills/short-drama`): จังหวะ hook แบบแนวตั้ง `9:16` และการเลือกโมเดลต้นทุน 1/10
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — ทำตามขั้นตอนการแตกซีน การเขียนบท และการกำกับสำหรับซีรีส์สั้น
 - **`opentv-comic-drama`** (`opentv://skills/comic-drama`): แปลงนวนิยายเป็นแผงสตอรีบอร์ด, character sheet และการสังเคราะห์ภาพเคลื่อนไหว
+- **`opentv-astra-studio`** (`opentv://skills/astra-studio`): ตรวจสอบภาพตัวอย่างจาก Astra สร้างภาพเคลื่อนไหวของช็อตที่อนุมัติใน Blender แล้วผสมเสียงบรรยายและเอฟเฟกต์เสียง
 - **`opentv-3d-sculta`** (`opentv://skills/sculta-3d`): การบล็อกฉาก 3D แบบกล่องขาว **Sculta** ที่เขียนด้วย Rust ล้วนและไม่ใช้ GPU เชื่อมต่อกับคีย์เฟรมและวิดีโอ
 
 ### 4. รัน Web Studio จากซอร์สโค้ด (โหมดเบราว์เซอร์)

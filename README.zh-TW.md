@@ -129,11 +129,12 @@ npm run mcp:check
 
 ### 3. 內建製作技能
 
-在 [`skills/`](skills/) 可找到下列五項技能，也可透過 MCP 資源讀取。`opentv://project/current/canvas` 另提供畫布的即時狀態。
+在 [`skills/`](skills/) 可找到下列六項技能，也可透過 MCP 資源讀取。`opentv://project/current/canvas` 另提供畫布的即時狀態。
 - **`opentv-director`**（`opentv://skills/director`）可在無限畫布上編排 DAG、鎖定角色等元素，並管理同一鏡頭的多個版本。
 - **`opentv-short-drama`**（`opentv://skills/short-drama`）掌握 `9:16` 直式短劇的開場節奏，搭配成本僅十分之一的模型。
 - **`opentv-drama-adaptation`**（`opentv://skills/drama-adaptation`）帶你逐步完成短劇的分場、編劇與導演工作。
 - **`opentv-comic-drama`**（`opentv://skills/comic-drama`）將小說改編成分鏡，製作角色設定圖並合成動畫。
+- **`opentv-astra-studio`**（`opentv://skills/astra-studio`）審核 Astra 預覽圖，用 Blender 為已核准的鏡頭製作動畫，再混合旁白和音效。
 - **`opentv-3d-sculta`**（`opentv://skills/sculta-3d`）用純 Rust 開發的 **Sculta** 搭建 3D 白模、安排走位，再將預演結果用於關鍵影格與影片。白模預演無需 GPU。
 
 ### 4. 從原始碼啟動網頁版 Studio（瀏覽器模式）

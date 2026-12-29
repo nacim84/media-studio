@@ -1306,12 +1306,12 @@ test('Super Agent returns only available models to the next inference when the c
   }));
   await runtime.sendMessage(project.id, session.id, { content: 'List available voices' });
   const prompt = generate.mock.calls[0].arguments[0].messages.find(m => m.role === 'system')?.content ?? '';
-  assert.deepEqual(listed.map(m => m.id), ['opendesign:minimax-tts']);
+  assert.deepEqual(listed.map(m => m.id), ['opendesign:minimax-tts', 'local:sfx']);
   assert.match(prompt, /list_models/);
   assert.doesNotMatch(prompt, /opendesign:minimax-tts|disabled-voice-/);
   const result = generate.mock.calls[1].arguments[0].messages.at(-1);
   assert.equal(result?.tool_call_id, 'voices');
-  assert.match(result?.content ?? '', /opendesign:minimax-tts/);
+  for (const model of listed) assert.ok(result?.content?.includes(model.id), model.id);
   assert.doesNotMatch(result?.content ?? '', /disabled-voice-/);
 });
 

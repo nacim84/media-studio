@@ -133,11 +133,12 @@ OpenTV MCP ツールと opentv://skills/short-drama を使って、9:16 サイ�
 
 ### 3. 内蔵プロダクション Skill
 
-[`skills/`](skills/) に収録され、5 つの MCP Resources（ライブキャンバス状態 `opentv://project/current/canvas` を含む）として公開されます：
+[`skills/`](skills/) に収録され、6 つの MCP Resources（別途、ライブキャンバス状態 `opentv://project/current/canvas` も提供）として公開されます：
 - **`opentv-director`**（`opentv://skills/director`）：無限キャンバス DAG 設計、キャラクター固定、マルチテイク管理。
 - **`opentv-short-drama`**（`opentv://skills/short-drama`）：9:16 縦型ドラマの冒頭 3 秒フック構成と 1/10 コストモデル設計。
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — シーンの分析から脚本の翻案、演出までの手順を案内します。
 - **`opentv-comic-drama`**（`opentv://skills/comic-drama`）：小説からの絵コンテ分解、キャラ三面図固定、モーションコミック合成。
+- **`opentv-astra-studio`**（`opentv://skills/astra-studio`）：Astra のプレビューを確認し、承認したカットを Blender でアニメーション化して、ナレーションと効果音をミックスします。
 - **`opentv-3d-sculta`**（`opentv://skills/sculta-3d`）：GPU 不要の純 Rust **Sculta** 3D ホワイトボックス配置と多視点レンダリング連携。
 
 ### 4. ソースから Web Studio を起動（ブラウザモード）

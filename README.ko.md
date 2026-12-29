@@ -133,11 +133,12 @@ OpenTV MCP 도구와 opentv://skills/short-drama를 사용해 9:16 사이버펑�
 
 ### 3. 기본 제공 프로덕션 Skill
 
-[`skills/`](skills/)에 포함되어 있으며 5개 MCP Resources(실시간 캔버스 상태 `opentv://project/current/canvas` 포함)로도 노출됩니다:
+[`skills/`](skills/)에 포함되어 있으며 6개 MCP Resources(실시간 캔버스 상태 `opentv://project/current/canvas` 별도 제공)로도 노출됩니다:
 - **`opentv-director`** (`opentv://skills/director`): 무한 캔버스 DAG 설계, 캐릭터 일관성 잠금, 멀티 테이크 관리.
 - **`opentv-short-drama`** (`opentv://skills/short-drama`): 9:16 세로형 숏드라마 3초 후킹 구성과 1/10 비용 모델 라우팅.
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — 장면 분석부터 대본 각색과 연출까지 단계별로 안내합니다.
 - **`opentv-comic-drama`** (`opentv://skills/comic-drama`): 소설 스토리보드 분할, 캐릭터 시트 고정, 모션 코믹 합성.
+- **`opentv-astra-studio`** (`opentv://skills/astra-studio`): Astra 미리보기를 검토하고 승인한 장면을 Blender로 애니메이션화한 뒤 내레이션과 효과음을 믹싱합니다.
 - **`opentv-3d-sculta`** (`opentv://skills/sculta-3d`): GPU 불필요 순수 Rust **Sculta** 3D 화이트박스 블로킹 및 다각도 렌더링 연동.
 
 ### 4. 소스에서 Web Studio 실행 (브라우저 모드)

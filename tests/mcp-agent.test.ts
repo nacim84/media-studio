@@ -3379,18 +3379,18 @@ if (args.at(-1).includes('FAIL')) {
     const signedOutModels = await mcpCall('opentv_list_models', { limit: 100 });
     assert.notEqual(signedOutModels.isError, true);
     const signedOutSC = signedOutModels.structuredContent!;
-    assert.equal(signedOutSC.availableCount, 0);
+    assert.equal(signedOutSC.availableCount, 1);
+    assert.partialDeepStrictEqual(signedOutSC.models[0], { id: 'local:sfx', providerId: 'local-sfx', available: true });
     assert.ok(signedOutSC.unavailableCount > 0);
     const signedOutAtlas = (signedOutSC.models as Array<any>).filter((m) => m.providerId === 'atlascloud');
     assert.ok(signedOutAtlas.length > 0);
     assert.ok(signedOutAtlas.every((m) => m.available === false && typeof m.unavailableReason === 'string' && m.unavailableReason.length > 0));
 
     const signedOutDoctor = await mcpCall('opentv_doctor', { includeModelsSummary: true });
-    assert.equal(signedOutDoctor.structuredContent!.modelsSummary.total, 0);
-    assert.ok(signedOutDoctor.structuredContent!.modelsSummary.unavailable > 0);
-    assert.ok(signedOutDoctor.structuredContent!.modelsSummary.catalogTotal > 0);
+    const summary = signedOutDoctor.structuredContent!.modelsSummary;
+    assert.partialDeepStrictEqual(summary, { total: 1, audio: 1 });
+    assert.ok(summary.unavailable > 0 && summary.catalogTotal === summary.total + summary.unavailable);
 
-    // --- 2. Sign into OpenDesign (no AtlasCloud key) ---
     await writeFile(
       path.join(amrDir, 'config.json'),
       JSON.stringify({
@@ -3411,14 +3411,14 @@ if (args.at(-1).includes('FAIL')) {
     assert.equal(accountStatus.signedIn, true);
     assert.equal(accountStatus.mode, 'opendesign');
 
-    // OPEND-7120: OpenDesign models are available: true and listed first; keyless AtlasCloud stays available: false
-    const odOnlyModelsCall = await mcpCall('opentv_list_models', { limit: 100 });
-    const odOnlySC = odOnlyModelsCall.structuredContent!;
-    assert.ok(odOnlySC.availableCount >= 5);
+    const odOnlySC = (await mcpCall('opentv_list_models', { limit: 100 })).structuredContent!;
+    assert.ok(odOnlySC.availableCount >= 6);
     const allListed = odOnlySC.models as Array<any>;
+    const availableChannel = (m: { id: string; providerId: string; available: boolean }) =>
+      m.available === true && m.providerId === (m.id === 'local:sfx' ? 'local-sfx' : 'opendesign-account');
     const firstNonAvailableIdx = allListed.findIndex((m) => m.available === false);
     assert.ok(firstNonAvailableIdx > 0, 'Available OpenDesign models must sort ahead of unavailable BYOK models');
-    assert.ok(allListed.slice(0, firstNonAvailableIdx).every((m) => m.providerId === 'opendesign-account' && m.available === true));
+    assert.ok(allListed.slice(0, firstNonAvailableIdx).every(availableChannel));
     assert.ok(
       allListed
         .filter((m) => m.providerId === 'atlascloud')
@@ -3550,8 +3550,8 @@ if (args.at(-1).includes('FAIL')) {
     // 3d. Native AgentRuntime tools + channel guidance prompt
     const nativeSession = await handle.agentRuntime.createSession(projectId, { canvasId });
     const nativeModels = (await handle.agentRuntime.executeNativeTool(nativeSession, 'list_models', {})) as Array<any>;
-    assert.ok(nativeModels.length >= 5);
-    assert.ok(nativeModels.every((m) => m.providerId === 'opendesign-account' && m.available === true));
+    assert.ok(nativeModels.filter(m => m.providerId === 'opendesign-account').length >= 5);
+    assert.ok(nativeModels.every(availableChannel));
 
     const nativeAdd = (await handle.agentRuntime.executeNativeTool(nativeSession, 'add_node', {
       type: 'video',

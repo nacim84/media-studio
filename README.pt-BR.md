@@ -129,11 +129,12 @@ Use as ferramentas MCP do OpenTV e opentv://skills/short-drama para criar uma mi
 
 ### 3. Skills de produção incluídas
 
-As Skills ficam em [`skills/`](skills/) e estão disponíveis como cinco recursos MCP. O estado atual da tela também está disponível em `opentv://project/current/canvas`.
+As Skills ficam em [`skills/`](skills/) e estão disponíveis como seis recursos MCP. O estado atual da tela também está disponível em `opentv://project/current/canvas`.
 - **`opentv-director`** (`opentv://skills/director`) — Organize grafos acíclicos direcionados na tela infinita, fixe entidades e gerencie várias tomadas.
 - **`opentv-short-drama`** (`opentv://skills/short-drama`) — Planeje o ritmo e os ganchos de vídeos verticais em `9:16` e escolha modelos para reduzir o custo a um décimo.
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — Siga as etapas de decupagem, roteiro e direção de uma mininovela.
 - **`opentv-comic-drama`** (`opentv://skills/comic-drama`) — Transforme um romance em quadros de storyboard, fichas de personagens e sequências animadas.
+- **`opentv-astra-studio`** (`opentv://skills/astra-studio`) — Revise as prévias do Astra, anime os planos aprovados no Blender e misture narração e efeitos sonoros.
 - **`opentv-3d-sculta`** (`opentv://skills/sculta-3d`) — Planeje a movimentação em cenários 3D simplificados com o **Sculta**, escrito inteiramente em Rust e sem precisar de GPU. Use o resultado nos quadros-chave e no vídeo.
 
 ### 4. Execute o Web Studio a partir do código-fonte (modo navegador)
