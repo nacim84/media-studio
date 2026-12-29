@@ -1,3 +1,4 @@
+import { registerLoginTests } from './fixtures/browser-login.ts';
 import { BRAND } from '../shared/brand.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -1654,7 +1655,7 @@ test('OPEND-7175: returning to home synchronizes the account, plan and balance w
     const text = document.querySelector('.otv-sidebar-footer')?.textContent;
     return expected.every(value => text?.includes(value));
   }, {}, values);
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${url}/?lang=zh-CN`, { waitUntil: 'domcontentloaded' });
   await expectSidebar('Amy Shang', 'Go 套餐', '$0.4345');
   const identity = await page.$eval('[data-testid="sidebar-user-btn"]', button => {
     const name = button.querySelector('.otv-sidebar-name')!.getBoundingClientRect();
@@ -1756,8 +1757,8 @@ test('headless browser verifies Account workspace switch, Usage cloud balance se
   await page.setViewport({ width: 1440, height: 900 });
   page.setDefaultTimeout(12_000);
   await page.evaluateOnNewDocument(() => {
-    localStorage.setItem('opentv:locale', 'zh-CN');
-    localStorage.setItem('opentv:theme', 'dark');
+    localStorage.setItem('opentv.locale', 'zh-CN');
+    localStorage.setItem('opentv.theme', 'dark');
   });
 
   const capture = async (name: string) => {
@@ -2046,7 +2047,9 @@ test('invalid cancellation requests return 400 and sign-out clears the pending l
   assert.equal((await (await fetch(`${url}/api/account/status?refresh=true`)).json()).account.loginError, undefined);
 });
 
-test('all standalone sign-in entry points share manual authorization, restart, cancellation and timeout recovery', async t => {
+registerLoginTests(loginBrowser);
+
+test('all standalone sign-in entry points share manual authorization, cancellation and timeout recovery', async t => {
   const fixture = await loginBrowser(t);
   if (!fixture) return;
   const { page, url, amr, studio } = fixture;
@@ -2057,18 +2060,18 @@ test('all standalone sign-in entry points share manual authorization, restart, c
     await page.click(selector(id));
   };
   const pending = async () => {
-    const link = await page.waitForSelector('a[data-testid="login-manual"]', { visible: true });
-    assert.equal(await link!.evaluate(el => (el as HTMLAnchorElement).href), 'https://open-design.ai/mock');
+    const button = await page.waitForSelector('button[data-testid="login-manual"]', { visible: true });
+    assert.equal(await button!.evaluate(el => el.hasAttribute('href')), false);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.loginOpen), undefined);
-    assert.ok(await page.$('[data-state="pending"]'));
-    assert.ok(await page.$('[data-testid="login-cancel"]:enabled'));
-    assert.ok(await page.$('[data-testid="login-retry"]:enabled'));
+    assert.ok(await page.$('[data-state="pending"] [data-testid="login-cancel"]:enabled'));
+    assert.ok(await page.$('[data-testid="login-copy"]:enabled'));
   };
   const start = async (id: string) => {
     const response = page.waitForResponse(r => r.url().endsWith('/api/account/login'));
     await click(id);
     const { account } = await (await response).json();
     await pending();
+    if (!id.includes('menu') && id !== 'login-retry') assert.ok(await page.$(selector(id) + ':disabled[aria-busy="true"]'), id);
     return account.loginId;
   };
   const cancel = async () => {
@@ -2077,10 +2080,7 @@ test('all standalone sign-in entry points share manual authorization, restart, c
     assert.equal(await page.$(selector('login-manual')), null);
   };
   await page.goto(url);
-  const first = await start('sidebar-quick-signin-btn');
-  assert.ok(first);
-  assert.equal(await start('sidebar-quick-signin-btn'), first);
-  assert.notEqual(await start('login-retry'), first);
+  assert.ok(await start('sidebar-quick-signin-btn'));
   await cancel();
   await click('sidebar-user-btn');
   await start('sidebar-menu-signin-btn');

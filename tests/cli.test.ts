@@ -29,6 +29,7 @@ import {
 import { symlink } from 'node:fs/promises';
 import { writeRuntimeState } from '../server/mcp/runtime-state.ts';
 import { clearOpenDesignCaches } from '../server/providers/opendesign.ts';
+import { rawProcessEnv } from '../server/providers/store.ts';
 
 const execFileAsync = promisify(execFile);
 const cliEntry = path.resolve(import.meta.dirname, '../cli/index.ts');
@@ -361,7 +362,7 @@ describe('OpenDesign TV CLI (opentv)', () => {
       OPENTV_RUNTIME_PATH: process.env.OPENTV_RUNTIME_PATH,
       ATLASCLOUD_API_KEY: process.env.ATLASCLOUD_API_KEY,
       FAL_API_KEY: process.env.FAL_API_KEY,
-      WAVESPEED_API_KEY: process.env.WAVESPEED_API_KEY,
+      WAVESPEED_API_KEY: process.env.WAVESPEED_API_KEY, IMAGINE_API_KEY: rawProcessEnv().IMAGINE_API_KEY,
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     };
     t.after(async () => {
@@ -381,7 +382,7 @@ describe('OpenDesign TV CLI (opentv)', () => {
     process.env.OPENTV_RUNTIME_PATH = runtimePath;
     delete process.env.ATLASCLOUD_API_KEY;
     delete process.env.FAL_API_KEY;
-    delete process.env.WAVESPEED_API_KEY;
+    delete process.env.WAVESPEED_API_KEY; delete rawProcessEnv().IMAGINE_API_KEY;
     delete process.env.OPENAI_API_KEY;
     clearOpenDesignCaches();
 
@@ -1122,7 +1123,7 @@ describe('OpenDesign TV CLI (opentv)', () => {
     const mcpServer = createHttpServer((req, res) => {
       if (req.url === '/api/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true, version: '0.1.13', ffmpegAvailable: false, ffprobeAvailable: false }));
         return;
       }
       if (req.url === '/mcp' && req.method === 'POST') {

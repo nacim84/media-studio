@@ -12,12 +12,24 @@ export function structuredTrackingError(error: unknown): string | undefined {
       status?: unknown;
       statusCode?: unknown;
       linkStatus?: unknown;
+      phase?: unknown;
       authExpired?: unknown;
       billing?: { code?: unknown };
     };
     const billingCode = typeof rec.billing?.code === 'string' ? rec.billing.code.toLowerCase() : '';
     const errCode = typeof rec.code === 'string' ? rec.code.toLowerCase() : '';
     const status = typeof rec.status === 'number' ? rec.status : typeof rec.statusCode === 'number' ? rec.statusCode : undefined;
+    const localCode = /^local_(?:image|video)_(.+)$/.exec(errCode)?.[1];
+    if (localCode === 'connection_failed') return 'network';
+    if (localCode === 'engine_not_ready') return status === 503 ? 'server_error' : 'validation';
+    if (localCode === 'endpoint_unsupported' || localCode === 'invalid_request') return 'validation';
+    if (errCode === 'comfy_execution_failed') return 'runtime';
+    if (errCode === 'local_video_backend_response') {
+      if (status === 401 || status === 403) return 'auth';
+      if (status === 429) return 'rate_limit';
+      return status && status >= 500 && status < 600 ? 'server_error' : 'runtime';
+    }
+    if (status === 402 && rec.phase === 'download') return 'runtime';
     if (billingCode === 'insufficient_balance' || errCode === 'insufficient_balance' || status === 402) {
       return 'insufficient_balance';
     }
@@ -41,4 +53,13 @@ export function structuredTrackingError(error: unknown): string | undefined {
     if (status === 403) return 'tier_limit_exceeded';
   }
   return undefined;
+}
+
+const checkFailures = [
+  'manifest_404', 'manifest_invalid', 'invalid_files', 'config_missing', 'config_invalid', 'publisher',
+  'certificate', 'proxy', 'timeout', 'aborted', 'network', 'disk', 'empty_result', 'unknown',
+] as const;
+export type CheckFailure = typeof checkFailures[number];
+export function isCheckFailure(value: unknown): value is CheckFailure {
+  return checkFailures.some(item => item === value);
 }

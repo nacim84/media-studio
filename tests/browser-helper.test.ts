@@ -1,13 +1,34 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { after, test } from 'node:test';
+import { resolveChromeBinary } from './helpers/browser.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
 const profiles = new Set<string>();
 after(() => {
   for (const profile of profiles) assert.equal(existsSync(profile), false);
+});
+
+test('an explicit executable Chrome launcher may have a custom filename', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'chrome launcher-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const launcher = join(dir, process.platform === 'win32' ? 'custom-browser.exe' : 'custom-browser');
+  writeFileSync(launcher, '', { mode: 0o755 });
+  assert.equal(resolveChromeBinary(launcher), launcher);
+});
+
+test('Linux browser discovery accepts Chrome for Testing and system launcher names', {
+  skip: process.platform !== 'linux',
+}, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'browser discovery-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['chrome', 'google-chrome', 'chromium', 'chromium-browser']) {
+    const launcher = join(dir, name);
+    writeFileSync(launcher, '', { mode: 0o755 });
+    assert.equal(resolveChromeBinary(launcher), launcher);
+  }
 });
 
 test('a file shares Chromium while each test gets fresh cookies, localStorage and IndexedDB', async t => {

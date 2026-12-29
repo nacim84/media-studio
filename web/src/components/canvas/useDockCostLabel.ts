@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { buildMediaEstimateRequest, isVideoConditionedEstimate } from '@shared/media-estimate';
+import { buildMediaEstimateRequest, CREDITS_PER_USD, isVideoConditionedEstimate } from '@shared/media-estimate';
 import { computeEstimatedCostUsd, isLiteModelId, quoteModelGenerationCostUsd } from '@shared/model-presets';
 import { isLocalCodingAgentModel } from '@shared/local-agent-models';
 import type { CanvasDocument, CanvasNode, ModelDescriptor } from '@shared/types';
+import { useI18n } from '@/store/useI18n';
 import { tvMembership } from '@/i18n/tvMembership';
 import { apiFetch } from '@/api/transport';
 import { useAppStore } from '@/store/useAppStore';
+import { formatQuoteCredits, usePublishDockPrice } from './NodeBalanceCost';
 import { canQuoteAudioModel } from './nodeModelAvailability';
 
 function useMediaEstimate(node: CanvasNode, model: ModelDescriptor | undefined, canvas?: CanvasDocument) {
@@ -16,7 +18,7 @@ function useMediaEstimate(node: CanvasNode, model: ModelDescriptor | undefined, 
   const request = model && buildMediaEstimateRequest(node, model, canvas, ratio, assets);
   const body = request && JSON.stringify(request);
   const [quote, setQuote] = useState<{
-    scope: string; body: string; costUsd: number; waived?: boolean; concurrency?: number; until?: number;
+    scope: string; body: string; costUsd: number; credits?: number; waived?: boolean; concurrency?: number; until?: number;
   }>();
   const [nonce, retry] = useState(0);
   // Keep a matching quote during refresh, but never past its actual expiry,
@@ -49,7 +51,7 @@ function useMediaEstimate(node: CanvasNode, model: ModelDescriptor | undefined, 
           setQuote(undefined);
           return;
         }
-        const { costUsd, concurrency, expiresAt } = await response.json();
+        const { costUsd, confirmedCredits: credits, concurrency, expiresAt } = await response.json();
         if (controller.signal.aborted) return;
         const until = typeof expiresAt === 'string' ? Date.parse(expiresAt) : Number.NaN;
         const validConcurrency = concurrency === undefined
@@ -64,7 +66,8 @@ function useMediaEstimate(node: CanvasNode, model: ModelDescriptor | undefined, 
             return;
           }
           const nextUntil = Number.isFinite(until) ? until : undefined;
-          setQuote({ scope, body, costUsd, ...(nextUntil ? { until: nextUntil } : {}) });
+          const paid = Number.isSafeInteger(credits) && credits > 0 && credits / CREDITS_PER_USD === costUsd;
+          setQuote({ scope, body, costUsd, ...(paid ? { credits } : {}), ...(nextUntil ? { until: nextUntil } : {}) });
           if (nextUntil) expiry = window.setTimeout(() => retry(n => n + 1), Math.min(nextUntil - Date.now(), 60000));
         } else {
           setQuote(undefined);
@@ -90,36 +93,43 @@ interface DockQuote {
   model?: ModelDescriptor;
   promptLength: number;
   blocked: boolean;
+  retryCount?: number;
   catalogReady: boolean;
   atlasHasApiKey: boolean;
 }
 
 export function useDockCostLabel({
-  node, canvas, models, modelId, model, promptLength, blocked, catalogReady, atlasHasApiKey,
+  node, canvas, models, modelId, model, promptLength, blocked, retryCount, catalogReady, atlasHasApiKey,
 }: DockQuote) {
   const cloud = model?.providerKind === 'opendesign-account' || (!model && modelId?.startsWith('opendesign:'));
   const lite = isLiteModelId(modelId ?? '');
   const media = node.type === 'image' || node.type === 'video';
   const online = useMediaEstimate(node, media && cloud && !blocked && catalogReady && !lite ? model : undefined, canvas);
+  const { usage } = useI18n();
+  usePublishDockPrice(node.id, online, retryCount);
   const text = tvMembership[useAppStore(s => s.locale)];
-  if (blocked || node.type === 'editor') return '';
-  if (isLocalCodingAgentModel(modelId, model?.providerId)) return '';
-  const audio = node.type === 'audio';
-  if (audio && (!promptLength || !model || !canQuoteAudioModel(node.data, model, models))) return '';
-  if (media && !atlasHasApiKey && (!model || model.providerKind === 'atlascloud')) return '';
-  if ((cloud && (!catalogReady || !model)) || (lite && model && !isLiteModelId(model.id))) return '';
-  const { durationSec, resolution, batchCount } = node.data;
-  const count = Math.max(1, Math.min(4, Math.round(batchCount ?? 1)));
-  if (online?.waived) {
-    const prefix = count > 1 ? text.costEach : text.cost;
-    return online.concurrency ? prefix + ' $0 · ' + text.concurrent(online.concurrency) : prefix + ' $0';
-  }
-  // Never fall back to catalog per-output-second rates when a cloud video-conditioned node has no live estimate.
-  if (cloud && !lite && !online && isVideoConditionedEstimate(node, canvas)) return '';
-  const unitCost = model
-    ? online?.costUsd ?? quoteModelGenerationCostUsd(model, { durationSec, resolution, charCount: promptLength })
-    : modelId && computeEstimatedCostUsd(modelId, { durationSec });
-  const cost = unitCost ? unitCost * count : 0;
-  if (cost) return `~$${cost < 0.001 ? Number(cost.toPrecision(3)) : cost.toFixed(3)}`;
-  return '';
+  return (quantity?: number) => {
+    if (blocked || node.type === 'editor') return '';
+    if (isLocalCodingAgentModel(modelId, model?.providerId)) return '';
+    const audio = node.type === 'audio';
+    if (audio && (!promptLength || !model || !canQuoteAudioModel(node.data, model, models))) return '';
+    if (media && !atlasHasApiKey && (!model || model.providerKind === 'atlascloud')) return '';
+    if ((cloud && (!catalogReady || !model)) || (lite && model && !isLiteModelId(model.id))) return '';
+    const { durationSec, resolution, batchCount } = node.data;
+    const count = quantity ?? Math.max(1, Math.min(4, Math.round(batchCount ?? 1)));
+    if (online?.waived) {
+      const prefix = count > 1 ? text.costEach : text.cost;
+      return online.concurrency ? prefix + ' $0 · ' + text.concurrent(online.concurrency) : prefix + ' $0';
+    }
+    if (cloud && node.type === 'video' && model?.priceUnit === '1m-tokens' && !online) return usage.unknownCost;
+    // Never fall back to catalog per-output-second rates when a cloud video-conditioned node has no live estimate.
+    if (cloud && !lite && !online && isVideoConditionedEstimate(node, canvas)) return '';
+    if (online?.credits) return formatQuoteCredits(online.credits * count, '~');
+    const unitCost = model
+      ? online?.costUsd ?? quoteModelGenerationCostUsd(model, { durationSec, resolution, charCount: promptLength })
+      : modelId && computeEstimatedCostUsd(modelId, { durationSec });
+    const cost = unitCost ? unitCost * count : 0;
+    if (cost) return `~$${cost < 0.001 ? Number(cost.toPrecision(3)) : cost.toFixed(3)}`;
+    return '';
+  };
 }

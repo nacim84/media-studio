@@ -25,7 +25,7 @@ export function runMcpNode(args: Record<string, any>, deps: McpDeps, canAccessPr
     autoCreateWorkflow: args.autoCreateWorkflow,
     overrides: args.overrides,
     canAccessProject,
-    conversationKey: deps.conversationKey,
+    locale: deps.locale, conversationKey: deps.conversationKey, externalMcp: !deps.turn,
     tracking: {
       ctx: deps.trackingContext,
       caller: deps.turn ? 'agent' : 'external_mcp',

@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const providerKindSchema = z.enum([
+  'opendesign-account', 'atlascloud', 'openai-compatible', 'fal', 'wavespeed', 'local-video', 'local-agent', 'runway', 'imagineart',
+]);
+
 const outputNodeType = z.enum([
   "text",
   "script",
@@ -66,7 +70,12 @@ const canvasRef = obj({
   nodeCount: z.number().optional(),
   updatedAt: z.string(),
 });
+const canvasGroup = obj({
+  id: z.string(), name: z.string(), color: z.string(), nodeIds: z.array(z.string()),
+  padding: obj({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() }).optional(),
+});
 const canvas = obj({
+  groups: z.array(canvasGroup).optional(),
   schemaVersion: z.number().optional(),
   id: z.string(),
   projectId: z.string(),
@@ -184,6 +193,13 @@ const blockedNode = obj({
 const canvasRevision = z.string().optional();
 const studioUrl = z.string().optional();
 const job = obj({
+  batchWarning: z.number().optional(),
+  nodeFailures: z.array(obj({
+    nodeId: z.string(), reason: z.enum(['network', 'policy', 'balance', 'input', 'order', 'skipped', 'other']),
+    jobId: z.string().optional(), batchWarning: z.number().optional(), taskId: z.string().optional(),
+  })).optional(),
+  errorCode: z.literal('input_image_rejected').optional(),
+  retryable: z.literal(false).optional(),
   workflowJobId: z.string().optional(),
   videoDispatch: jsonObject.optional(),
   videoTask: jsonObject.optional(),
@@ -237,15 +253,8 @@ const model = obj({
   name: z.string(),
   displayName: z.string(),
   providerId: z.string(),
-  providerKind: z.enum([
-    "opendesign-account",
-    "atlascloud",
-    "openai-compatible",
-    "fal",
-    "wavespeed",
-    "local-video",
-    "local-agent",
-  ]),
+  providerKind: providerKindSchema,
+  compatible: jsonObject.optional(),
   modality: z.enum(["text", "image", "video", "audio"]),
   categories: z.array(z.string()),
   description: z.string().optional(),
@@ -299,6 +308,7 @@ const template = obj({
   sourceUrl: z.string().optional(),
   models: z.array(z.string()).optional(),
   beats: z.array(jsonObject).optional(),
+  groups: z.array(canvasGroup).optional(),
   workflowMode: z.enum(["canvas", "agent-remix"]).optional(),
   featured: z.boolean().optional(),
   bundleUrl: z.string().optional(),
@@ -315,7 +325,22 @@ const canvasOutput = result(obj({ canvas }));
 
 export const HTTP_NODE_OUTPUT = obj({ canvasRevision, node: node.optional(), job, jobId: z.string().optional(), canvasId: z.string(), studioUrl });
 
+const canvasValidationItem = obj({
+  severity: z.enum(['error', 'warning']),
+  code: z.string(), message: z.string(),
+  nodeId: z.string().optional(), nodeIds: z.array(z.string()).optional(), nodeType: outputNodeType.optional(),
+  edgeId: z.string().optional(), mode: z.string().optional(), relativePath: z.string().optional(),
+  modelId: z.string().optional(), providerId: z.string().optional(),
+});
+
 export const MCP_OUTPUT_SCHEMAS: Record<string, z.ZodTypeAny> = {
+  opentv_validate_canvas: obj({
+    valid: z.boolean(), projectId: z.string(), canvasId: z.string(), canvasRevision,
+    summary: obj({ totalNodes: z.number(), executableNodes: z.number(), sourceNodes: z.number(),
+      totalEdges: z.number(), errorCount: z.number(), warningCount: z.number() }),
+    executionLevels: z.array(z.array(z.string())),
+    issues: z.array(canvasValidationItem), warnings: z.array(canvasValidationItem),
+  }),
   opentv_list_projects: result(
     obj({
       projects: z.array(project),

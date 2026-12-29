@@ -1,14 +1,16 @@
+import { downloadModes, downloadFailures, type DownloadMode, type DownloadFailure } from './downloadDiagnostics.ts';
 import { randomUUID } from 'node:crypto';
 import type { MacLocation } from './macInstall.ts';
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createDesktopTracker, desktopVersion, releaseVersion } from './desktopTracking.ts';
+import { isCheckFailure, type CheckFailure } from '../../shared/tracking-error.ts';
 import { parseTrackingUuid } from '../../shared/tracking-config.ts';
 import { DESKTOP_UPDATE_PROMPT } from '../../shared/tracking-registry.ts';
 
 export type UpdateTrigger = 'startup' | 'scheduled' | 'manual';
 const categories = [
-  'network', 'checksum', 'signature', 'disk', 'other', 'not_applied',
+  'network', 'checksum', 'signature', 'disk', 'other', 'not_applied', 'file_busy',
   // Ready notifications only. Never forward Electron's raw failure text.
   'notification_disabled', 'platform_unavailable', 'dropped',
 ] as const;
@@ -19,9 +21,9 @@ type Failure = { outcome: 'failure'; error_category: UpdateErrorCategory };
 type Prompt = { target: string; prompt: 'restart' | 'release' | 'notification' | 'banner' | 'settings' };
 export type UpdateEvent =
   | ({ type: 'check_started' } & Check)
-  | ({ type: 'check_finished'; target?: string } & Check & ({ outcome: 'current' | 'available' } | Failure))
+  | ({ type: 'check_finished'; target?: string } & Check & ({ outcome: 'current' | 'available' } | (Failure & { check_failure: CheckFailure })))
   | { type: 'download_started'; target?: string }
-  | ({ type: 'download_finished'; target?: string; duration_ms: number; differential: boolean; transferred_bytes?: number; total_bytes?: number } & ({ outcome: 'success' } | Failure))
+  | ({ type: 'download_finished'; target?: string; duration_ms: number; differential: boolean; download_mode?: DownloadMode; download_failure?: DownloadFailure; download_retry?: boolean; transferred_bytes?: number; total_bytes?: number } & ({ outcome: 'success' } | Failure))
   | ({ type: 'prompt_shown' } & Prompt)
   | ({ type: 'prompt_choice'; choice: 'restart_install' | 'later' | 'open_download' | 'skip_version' } & Prompt)
   | ({ type: 'prompt_failed'; action: 'show' | 'open' | 'skip' } & Prompt & Failure)
@@ -82,6 +84,10 @@ export function createUpdateTracking(
         { duration_ms: Math.max(0, Math.round(performance.now() - checkStart)) }),
       ...(event.type === 'install_finished' && {
         from_version: from ?? 'unknown',
+        install_evidence: event.outcome === 'success' ? 'target_version'
+          : event.error_category !== 'not_applied' ? 'reported_error'
+          : !from || from === 'unknown' ? 'unknown_source'
+          : observed === from ? 'source_version' : 'other_version',
         ...(startedAt !== undefined && { duration_ms: Math.max(0, observedAt - startedAt) }),
       }),
       ...('install_location' in event && { install_location: event.install_location }),
@@ -90,9 +96,14 @@ export function createUpdateTracking(
       ...('trigger' in event && { trigger: event.trigger, metadata_only: event.metadata_only }),
       ...('mode' in event && { install_mode: event.mode }),
       ...('outcome' in event && { outcome: event.outcome }),
+      ...(event.type === 'check_finished' && event.outcome === 'failure' && isCheckFailure(event.check_failure) &&
+        { check_failure: event.check_failure }),
       ...('error_category' in event && { error_category: event.error_category }),
       ...(event.type === 'download_finished' && {
         duration_ms: event.duration_ms, differential: event.differential,
+        ...(event.download_mode && downloadModes.includes(event.download_mode) && { download_mode: event.download_mode }),
+        ...(event.outcome === 'failure' && event.download_failure && downloadFailures.includes(event.download_failure) && { download_failure: event.download_failure }),
+        ...(typeof event.download_retry === 'boolean' && { download_retry: event.download_retry }),
         ...(Number.isSafeInteger(event.transferred_bytes) && event.transferred_bytes! >= 0 && { transferred_bytes: event.transferred_bytes }),
         ...(Number.isSafeInteger(event.total_bytes) && event.total_bytes! >= 0 && { total_bytes: event.total_bytes }),
       }),

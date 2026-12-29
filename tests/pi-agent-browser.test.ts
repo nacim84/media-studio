@@ -3,11 +3,17 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer as httpServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { launchBrowser, type TestBrowser } from './helpers/browser.ts';
 import type { OpenTvServerHandle } from '../server/index.ts';
+
+async function testHome(t: TestContext, prefix: string) {
+  const home = await mkdtemp(path.join(os.tmpdir(), prefix));
+  t.mock.method(os, 'homedir', () => home);
+  return home;
+}
 
 test('browser confirms and aborts real embedded turns over HTTP and SSE', { timeout: 30_000 }, async (t) => {
   const chrome = process.env.CHROME_PATH;
@@ -15,7 +21,7 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   if (!chrome || !existsSync(chrome) || !existsSync(path.join(webDistDir, 'index.html'))) {
     return t.skip('Requires CHROME_PATH and a built web UI');
   }
-  const home = await mkdtemp(path.join(tmpdir(), 'opentv-pi-browser-'));
+  const home = await testHome(t, 'opentv-pi-browser-');
   const env = { ...process.env };
   const amr = path.join(home, '.amr');
   Object.assign(process.env, {
@@ -86,7 +92,7 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   const { createServer } = await import('../server/index.ts');
   handle = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
-    templatesPath: path.join(home, 'templates.json'), enableWatcher: false, webDistDir,
+    templatesPath: path.join(home, 'templates.json'), jobLimits: { tempRoot: home }, enableWatcher: false, webDistDir,
   });
   const { url } = await handle.listen(0, '127.0.0.1');
   browser = await launchBrowser(t, { executablePath: chrome, args: ['--no-sandbox', '--disable-gpu'] });
@@ -227,11 +233,11 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
 });
 
 test('settings preserve valid permission defaults across patches', async t => {
-  const home = await mkdtemp(path.join(tmpdir(), 'opentv-permission-'));
+  const home = await testHome(t, 'opentv-permission-');
   const { createServer } = await import('./fixtures/server.ts');
   const handle = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
-    templatesPath: path.join(home, 'templates.json'), enableWatcher: false, writeRuntimeState: false,
+    templatesPath: path.join(home, 'templates.json'), jobLimits: { tempRoot: home }, enableWatcher: false, writeRuntimeState: false,
   });
   t.after(async () => {
     await handle.close();
@@ -277,7 +283,7 @@ test('first stage messages and setup replay persist the actual session destinati
   if (!chrome || !existsSync(chrome) || !existsSync(path.join(webDistDir, 'index.html'))) {
     return t.skip('Requires CHROME_PATH and a built web UI');
   }
-  const home = await mkdtemp(path.join(tmpdir(), 'opentv-first-stage-'));
+  const home = await testHome(t, 'opentv-first-stage-');
   const env = { ...process.env };
   Object.assign(process.env, {
     HOME: home, USERPROFILE: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home,
@@ -286,7 +292,7 @@ test('first stage messages and setup replay persist the actual session destinati
   const { createServer } = await import('../server/index.ts');
   const handle = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
-    templatesPath: path.join(home, 'templates.json'), enableWatcher: false, webDistDir,
+    templatesPath: path.join(home, 'templates.json'), jobLimits: { tempRoot: home }, enableWatcher: false, webDistDir,
   });
   const { url } = await handle.listen(0, '127.0.0.1');
   const browser = await launchBrowser(t, { executablePath: chrome, args: ['--no-sandbox', '--disable-gpu'] });
@@ -322,7 +328,7 @@ test('first stage messages and setup replay persist the actual session destinati
     ['account', 'opendesign:director'], ['home', 'opendesign:director'],
     ['auto', 'opendesign:director'], ['compatible', 'byok:Mini-A:gpt-4o'],
     ['atlas', 'byok:atlascloud:' + preset], ['setup', 'opendesign:director'], ['empty', ''],
-    ['setup-panel', 'opendesign:director'], ['setup-home', 'opendesign:director'],
+    ['home-files', 'opendesign:director'], ['setup-files', 'opendesign:director'], ['setup-panel', 'opendesign:director'], ['setup-home', 'opendesign:director'],
     ['setup-reload', 'opendesign:director'], ['setup-deleted', 'opendesign:director'],
     ['setup-empty', ''], ['setup-retry', 'opendesign:director'],
     ['setup-default', 'opendesign:director'], ['setup-local', 'opendesign:director'],
@@ -335,7 +341,7 @@ test('first stage messages and setup replay persist the actual session destinati
         data: { nodeType: 'stage3d', label: 'Stage', status: 'idle', prompt: legacy },
       }] });
       const sessions = () => runtime.listSessions(project.id, { canvasId: canvas.id });
-      let signedIn = ['account', 'auto', 'home', 'empty'].includes(scenario);
+      let signedIn = ['account', 'auto', 'home', 'home-files', 'empty'].includes(scenario);
       const local = scenario === 'setup-local';
       if (local) scenarioTest.mock.method(handle.providers, 'getAgentSessionIdentity',
         async () => signedIn ? { owner: 'A/one', login: 'login' } : undefined);
@@ -352,7 +358,14 @@ test('first stage messages and setup replay persist the actual session destinati
       const panel = scenario === 'setup-panel';
       let failCatalog = scenario === 'setup-reload';
       let rejectSend = panel || scenario === 'setup-deleted' || scenario === 'setup-retry' || scenario === 'setup-home';
-      const homeLaunch = scenario === 'setup-home' || scenario === 'home';
+      let uploads = 0;
+      const filesOnly = scenario === 'setup-files' || scenario === 'home-files';
+      let draftId: string | undefined;
+      const captured = scenarioTest.mock.method(handle.tracker, 'capture', () => {});
+      if (filesOnly) scenarioTest.mock.method(handle.tracker, 'getBrowserRuntimeConfig', () => ({
+        enabled: true, locked: false, tracert: { spmA: 99, endpoint: url + '/mock-collector', environment: 'test' },
+      }));
+      const homeLaunch = filesOnly || scenario === 'setup-home' || scenario === 'home';
       const toggle = scenario === 'account' || scenario === 'auto';
       const savePermission = Promise.withResolvers<void>();
       const response = await fetch(url + '/api/settings', {
@@ -373,6 +386,7 @@ test('first stage messages and setup replay persist the actual session destinati
         const reply = (data: unknown) => request.respond({ contentType: 'application/json', body: JSON.stringify(data) });
         // Hold the real PATCH until the stage has created its session.
         if (toggle && pathname === '/api/settings' && request.method() === 'PATCH') await savePermission.promise;
+        if (pathname === '/mock-collector') return reply({});
         if (pathname === '/api/account/login') signedIn = true;
         if (pathname.startsWith('/api/account/')) return reply({ account: { signedIn, connectorInstalled: true } });
         if (pathname === '/api/providers' && request.method() === 'POST') {
@@ -382,7 +396,13 @@ test('first stage messages and setup replay persist the actual session destinati
         if (pathname === '/api/providers') return reply({ providers: [
           account, { ...atlas, hasApiKey: scenario === 'atlas' }, ...(compatible ? [{ ...mini, enabled: configured }] : []),
         ] });
-        if (pathname === '/api/projects' && request.method() === 'POST') projectsCreated++;
+        if (pathname === '/api/projects' && request.method() === 'POST') {
+          projectsCreated++;
+          draftId = JSON.parse(request.postData()!).draftId;
+        }
+        if (pathname.endsWith('/assets') && request.method() === 'POST' && ++uploads === 2 && scenario === 'setup-files') {
+          return request.respond({ status: 503 });
+        }
         if (rejectSend && /\/(turn|messages)$/.test(pathname) && request.method() === 'POST') {
           rejectSend = false;
           return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Rejected' }) });
@@ -401,7 +421,7 @@ test('first stage messages and setup replay persist the actual session destinati
       });
       try {
         await page.evaluateOnNewDocument(() => localStorage.setItem('opentv.locale', 'en-US'));
-        await page.goto(homeLaunch ? url : url + '/projects/' + project.id + '/canvas/' + canvas.id, { waitUntil: 'domcontentloaded' });
+        await page.goto(homeLaunch ? url + (scenario === 'home-files' ? '/?lang=ja-JP' : '') : url + '/projects/' + project.id + '/canvas/' + canvas.id, { waitUntil: 'domcontentloaded' });
         const stage = '.otv-agent-composer textarea';
         const composer = '.otv-agent-composer textarea';
         const input = homeLaunch ? '[data-testid="home-composer-input"]' : panel ? composer : stage;
@@ -456,8 +476,14 @@ test('first stage messages and setup replay persist the actual session destinati
           await page.type(input, '@');
           await page.locator('.otv-mention-popover .otv-picker-row').click();
         }
-        await page.type(input, 'Build stage');
-        if (scenario === 'home') {
+        if (filesOnly) {
+          const files = ['brief.txt', 'story.txt'].map(name => path.join(home, name));
+          for (const file of files) await writeFile(file, path.basename(file));
+          const picker = await page.waitForSelector('[data-testid="home-attach-files-input"]');
+          await (await picker!.toElement('input')).uploadFile(...files);
+          await page.focus(input);
+        } else await page.type(input, 'Build stage');
+        if (scenario === 'home' || scenario === 'home-files') {
           await Promise.all([
             page.waitForResponse(res => res.url().endsWith('/turn') && res.ok()),
             page.keyboard.press('Enter'),
@@ -528,6 +554,13 @@ test('first stage messages and setup replay persist the actual session destinati
             await page.keyboard.press('Escape');
           }
           await checkUnchanged();
+          if (scenario === 'setup-files') {
+            const failed = page.waitForResponse(res => res.status() === 503 || res.url().endsWith('/turn'));
+            await page.locator(confirm).click();
+            assert.equal((await failed).status(), 503);
+            await page.waitForSelector(confirm + ':enabled');
+            assert.equal(sent.length, before);
+          }
           if (rejectSend) {
             const rejected = page.waitForResponse(res => res.status() === 409);
             await page.locator(confirm).click();
@@ -585,6 +618,29 @@ test('first stage messages and setup replay persist the actual session destinati
           await page.waitForSelector(composer);
           await page.waitForSelector('.react-flow');
           assert.equal(await page.$eval(composer, el => (el as HTMLTextAreaElement).value), '', 'accepted home turn must not be restored');
+          if (filesOnly) {
+            const work = captured.mock.calls.find(call => call.arguments[0] === 'work_created')?.arguments[1];
+            assert.equal(work?.source, 'home_prompt');
+            assert.ok(draftId);
+            assert.equal(work?.draft_id, draftId);
+            const director = (await handle.store.getCanvas(projectId, created[0].canvasId!)).nodes.find(n => n.type === 'director');
+            assert.equal(director?.data.label, scenario === 'home-files' ? 'AI監督' : 'AI Director');
+            assert.equal(director?.data.prompt, scenario === 'home-files' ? '添付ファイル（brief.txt、story.txt）を確認してください。'
+              : 'Please inspect and work with my attached file(s): brief.txt, story.txt.');
+            assert.equal(uploads, scenario === 'setup-files' ? 3 : 2);
+            assert.equal(turns[before].content, '');
+            assert.deepEqual(turns[before].attachments?.map(a => a.name), ['brief.txt', 'story.txt']);
+          }
+          if (scenario === 'home') {
+            created[0].queuedMessages = [{ id: 'q', requestId: 'r', content: '', createdAt: Date.now(), updatedAt: Date.now(),
+              attachments: ['brief.txt', 'story.txt'].map(name => ({ id: name, name, kind: 'script', relativePath: name, createdAt: created[0].createdAt })) }];
+            await runtime.saveSession(created[0]);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            const label = await page.waitForSelector('.otv-queue-text');
+            assert.deepEqual(await label!.evaluate(el => [el.textContent, el.getAttribute('title')]), ['brief.txt, story.txt', 'brief.txt, story.txt']);
+            await label!.click();
+            assert.equal(await page.$eval('.otv-queue-item input', el => (el as HTMLInputElement).value), '');
+          }
           await page.goBack();
           await page.waitForSelector(input);
           assert.equal(await draft(), '');
@@ -623,6 +679,7 @@ test('first stage messages and setup replay persist the actual session destinati
           await page.waitForSelector('.otv-session-drawer', { hidden: true });
           const after = await sessions();
           assert.equal(after.length, 2);
+          assert.equal(after.find(s => s.id !== saved[0].id)?.title, 'New Session');
           assert.equal(after.find(s => s.id !== saved[0].id)?.permissionMode, expected);
         }
         if (panel || scenario === 'setup-retry') {
@@ -664,7 +721,7 @@ test('legacy Stage3D clears the stored prompt on acceptance across reloads while
   if (!chrome || !existsSync(chrome) || !existsSync(path.join(webDistDir, 'index.html'))) {
     return t.skip('Requires CHROME_PATH and a built web UI');
   }
-  const home = await mkdtemp(path.join(tmpdir(), 'opentv-stage-stream-'));
+  const home = await testHome(t, 'opentv-stage-stream-');
   const env = { ...process.env };
   const amr = path.join(home, '.amr');
   Object.assign(process.env, {
@@ -722,7 +779,7 @@ test('legacy Stage3D clears the stored prompt on acceptance across reloads while
   const { createServer } = await import('../server/index.ts');
   handle = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
-    templatesPath: path.join(home, 'templates.json'), enableWatcher: false, webDistDir,
+    templatesPath: path.join(home, 'templates.json'), jobLimits: { tempRoot: home }, enableWatcher: false, webDistDir,
   });
   const { url } = await handle.listen(0, '127.0.0.1');
   const { project } = await handle.store.createProject({ name: 'Stage' });

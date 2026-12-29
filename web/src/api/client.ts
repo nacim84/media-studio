@@ -1,4 +1,7 @@
+import type { TemplateInput } from '@shared/canvas-groups';
+import { normalizeProjectList, type ProjectListResponse } from '@shared/project-list';
 import type { CreateSessionInput, UpdateAgentSessionPatch } from '@shared/agent-session-utils';
+import type { Locale } from '../i18n/locale';
 import type { StitchOptions } from './stitch-options';
 import { BRAND } from '../../../shared/brand.ts';
 import type { RunConfirmation, RunReview } from '@shared/run-review';
@@ -24,7 +27,6 @@ import type {
   AssetRef,
   AssetRecoveryStatus,
   CanvasDocument,
-  CanvasEdge,
   CanvasNode,
   ImportedBlockedNode,
   LocalAgentInfo,
@@ -50,7 +52,6 @@ import type {
   WorkflowTemplate,
 } from '@shared/types';
 import type { OpenTvHookId } from '@shared/tracking-config';
-import type { RemakeReviewLocale } from '@shared/remake-types';
 import type { UiPreferenceWriteSource } from '@shared/ui-preferences';
 import type {
   AgentId,
@@ -86,7 +87,7 @@ export interface AgentTurnInput {
   explicitSettings?: AgentExplicitSettings;
 }
 
-type AgentTurnRequest = AgentTurnInput & { expectedRevision: string; expectedAccountScope?: string };
+type AgentTurnRequest = AgentTurnInput & { locale?: Locale; expectedRevision: string; expectedAccountScope?: string; requestId?: string };
 
 export interface AgentModel {
   id: string;
@@ -95,6 +96,7 @@ export interface AgentModel {
 }
 
 export interface HealthResponse {
+  mediaBatches?: boolean;
   ok: boolean;
   version?: string;
   projectsDir?: string;
@@ -348,13 +350,12 @@ export const api = {
     return request<HealthResponse>('/health');
   },
 
-  async listProjects(onWarning?: (message: string) => void): Promise<ProjectMetadata[]> {
-    const data = await request<{ warnings?: string[] }>('/projects');
-    data.warnings?.forEach((message) => onWarning?.(message));
-    return unwrap<ProjectMetadata[]>(data, 'projects');
+  async listProjects() {
+    return normalizeProjectList(await request<ProjectListResponse>('/projects'));
   },
 
   async createProject(input: {
+    locale?: Locale;
     name: string;
     kind?: ProjectMetadata['kind'];
     aspectRatio?: AspectRatio;
@@ -396,10 +397,10 @@ export const api = {
     await request(`/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' });
   },
 
-  async linkLocalFolder(rootDir: string, name?: string): Promise<{ project: ProjectMetadata; canvas?: CanvasDocument }> {
+  async linkLocalFolder(rootDir: string, name?: string, locale?: Locale): Promise<{ project: ProjectMetadata; canvas?: CanvasDocument }> {
     const data = await request<Record<string, unknown>>('/projects/link', {
       method: 'POST',
-      body: JSON.stringify({ rootDir, name }),
+      body: JSON.stringify({ rootDir, name, locale }),
     });
     const project = unwrap<ProjectMetadata>(data, 'project');
     const canvas = 'canvas' in data ? (data.canvas as CanvasDocument) : undefined;
@@ -407,11 +408,11 @@ export const api = {
   },
 
   async importProjectZip(
-    file: File,
+    file: File, locale?: Locale,
   ): Promise<{ project: ProjectMetadata; blockedNodes?: ImportedBlockedNode[]; missingAssets?: MissingArchiveAsset[] }> {
     const form = new FormData();
     form.append('file', file);
-    const data = await requestJob<Record<string, unknown>>('/projects/import', {
+    const data = await requestJob<Record<string, unknown>>(`/projects/import${locale ? '?locale=' + locale : ''}`, {
       method: 'POST',
       body: form,
     });
@@ -446,10 +447,10 @@ export const api = {
     return unwrap<CanvasDocument[]>(data, 'canvases');
   },
 
-  async createCanvas(projectId: string, name?: string): Promise<CanvasDocument> {
+  async createCanvas(projectId: string, name?: string, locale?: Locale): Promise<CanvasDocument> {
     const data = await request<unknown>(`/projects/${encodeURIComponent(projectId)}/canvases`, {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, locale }),
     });
     return unwrap<CanvasDocument>(data, 'canvas');
   },
@@ -579,29 +580,22 @@ export const api = {
   async runNode(
     projectId: string, canvasId: string, nodeId: string, overrides: Record<string, unknown> | undefined,
     expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
-    confirmedVideoOrderId?: string, reviewLocale?: RemakeReviewLocale,
-  ): Promise<{
-    job?: WorkflowJob;
-    canvas?: CanvasDocument;
-  }> {
-    return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/run`, {
+    confirmedVideoOrderId?: string, locale?: Locale, mediaChoice?: import('@shared/media-retry').MediaChoice,
+  ): Promise<{ job?: WorkflowJob; canvas?: CanvasDocument }> {
+    return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/${mediaChoice ? 'run-media' : 'run'}`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
-      body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, reviewLocale }),
+      body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, locale, mediaChoice }),
     });
   },
 
   async runWorkflow(
-    projectId: string, canvasId: string, scope: WorkflowScope, expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
-    reviewLocale?: RemakeReviewLocale,
-  ): Promise<{
-    job?: WorkflowJob;
-    canvas?: CanvasDocument;
-  }> {
+    projectId: string, canvasId: string, scope: WorkflowScope, expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation, locale?: Locale,
+  ): Promise<{ job?: WorkflowJob; canvas?: CanvasDocument }> {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/run`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
-      body: JSON.stringify({ ...scope, expectedRevision, expectedVideoSpecs, confirmation, reviewLocale }),
+      body: JSON.stringify({ ...scope, expectedRevision, expectedVideoSpecs, confirmation, locale }),
     });
   },
 
@@ -622,18 +616,17 @@ export const api = {
   },
 
   async stitchCanvas(
-    projectId: string,
-    canvasId: string,
-    opts?: StitchOptions,
-    onSubmitted?: (job: WorkflowJob) => void,
+    projectId: string, canvasId: string, opts?: StitchOptions,
+    onSubmitted?: (job: WorkflowJob) => void, locale?: Locale,
   ): Promise<{ job?: WorkflowJob; asset?: AssetItem; canvas?: CanvasDocument }> {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/stitch`, {
       method: 'POST',
+      headers: locale ? { 'Accept-Language': locale } : undefined,
       body: JSON.stringify(opts ?? {}),
     }, onSubmitted);
   },
 
-  exportJobResult<T>(job: WorkflowJob) {
+  exportJobResult<T>(job: Pick<WorkflowJob, 'id' | 'projectId'>) {
     return request<{ result?: T }>(`/jobs/${encodeURIComponent(job.id)}?projectId=${encodeURIComponent(job.projectId)}`, { cache: 'no-store' });
   },
 
@@ -642,7 +635,7 @@ export const api = {
     return unwrap<WorkflowJob[]>(data, 'jobs');
   },
 
-  async recoverVideoOrder(projectId: string, orderId: string): Promise<{ status: string; waitTimedOut?: boolean | 'needs_reconciliation'; canvas?: CanvasDocument }> {
+  async recoverVideoOrder(projectId: string, orderId: string): Promise<{ status: string; code?: 'input_image_rejected'; waitTimedOut?: boolean | 'needs_reconciliation'; canvas?: CanvasDocument }> {
     return request(`/projects/${encodeURIComponent(projectId)}/video-orders/${encodeURIComponent(orderId)}/recover`, {
       method: 'POST', body: '{}',
     });
@@ -677,7 +670,7 @@ export const api = {
 
   async extractEntities(
     projectId: string,
-    input: { text: string; canvasId?: string; createCharacterNodes?: boolean },
+    input: { text: string; locale?: Locale; canvasId?: string; createCharacterNodes?: boolean },
   ): Promise<{ entities: StoryEntity[]; project?: ProjectMetadata; canvas?: CanvasDocument }> {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/extract-entities`, {
       method: 'POST',
@@ -744,15 +737,7 @@ export const api = {
     return templates;
   },
 
-  async saveTemplate(input: {
-    name: string;
-    description?: string;
-    category?: WorkflowTemplate['category'];
-    aspectRatio?: AspectRatio;
-    tags?: string[];
-    nodes: CanvasNode[];
-    edges: CanvasEdge[];
-  }): Promise<WorkflowTemplate> {
+  async saveTemplate(input: TemplateInput): Promise<WorkflowTemplate> {
     const data = await request<unknown>('/templates', {
       method: 'POST',
       body: JSON.stringify(input),
@@ -765,8 +750,7 @@ export const api = {
   },
 
   async createProjectFromTemplate(input: {
-    templateId: string;
-    name?: string;
+    templateId: string; name?: string; locale?: Locale;
   }): Promise<{ project: ProjectMetadata; canvas?: CanvasDocument }> {
     const data = await requestJob<Record<string, unknown>>('/projects/from-template', {
       method: 'POST',
@@ -779,7 +763,7 @@ export const api = {
 
   async createCanvasFromTemplate(
     projectId: string,
-    input: { templateId: string; name?: string },
+    input: { templateId: string; name?: string; locale?: Locale },
   ): Promise<CanvasDocument> {
     const data = await requestJob<unknown>(
       `/projects/${encodeURIComponent(projectId)}/canvases/from-template`,
@@ -796,8 +780,8 @@ export const api = {
     return unwrap<UsageAnalyticsSummary>(data, 'summary');
   },
 
-  async listProviders(): Promise<ProviderConfig[]> {
-    const data = await request<unknown>('/providers');
+  async listProviders(signal?: AbortSignal): Promise<ProviderConfig[]> {
+    const data = await request<unknown>('/providers', { signal });
     return unwrap<ProviderConfig[]>(data, 'providers');
   },
 
@@ -1040,10 +1024,10 @@ export const api = {
   async createAgentSession(
     projectId: string,
     opts?: Omit<CreateSessionInput, 'id'>,
-    expectedAccountScope?: string,
+    expectedAccountScope?: string, signal?: AbortSignal,
   ): Promise<AgentSession> {
     const data = await request<unknown>(`/projects/${encodeURIComponent(projectId)}/agent/sessions`, {
-      method: 'POST',
+      method: 'POST', signal,
       headers: expectedAccountScope ? { 'X-OpenTV-Account-Scope': expectedAccountScope } : undefined,
       body: JSON.stringify(opts ?? {}),
     });
@@ -1082,12 +1066,12 @@ export const api = {
   async startAgentTurn(
     projectId: string,
     sessionId: string,
-    payload: AgentTurnRequest,
+    payload: AgentTurnRequest, signal?: AbortSignal,
   ): Promise<{ session: AgentSession; queued: boolean; steered?: boolean }> {
     return request(
       `/projects/${encodeURIComponent(projectId)}/agent/sessions/${encodeURIComponent(sessionId)}/turn`,
       {
-        method: 'POST',
+        method: 'POST', signal,
         headers: payload.expectedAccountScope ? { 'X-OpenTV-Account-Scope': payload.expectedAccountScope } : undefined,
         body: JSON.stringify(payload),
       },
@@ -1180,9 +1164,9 @@ export const api = {
     );
   },
 
-  async compactAgentSession(projectId: string, sessionId: string): Promise<AgentSession> {
+  async compactAgentSession(projectId: string, sessionId: string, locale?: Locale): Promise<AgentSession> {
     const data = await requestJob<unknown>(
-      `/projects/${encodeURIComponent(projectId)}/agent/sessions/${encodeURIComponent(sessionId)}/compact`,
+      `/projects/${encodeURIComponent(projectId)}/agent/sessions/${encodeURIComponent(sessionId)}/compact${locale ? '?locale=' + encodeURIComponent(locale) : ''}`,
       { method: 'POST' },
     );
     return unwrap<AgentSession>(data, 'session');
@@ -1290,8 +1274,8 @@ export const api = {
   async connectLocalH3(input?: {
     baseUrl?: string; engine?: 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn';
     h3cBin?: string; h3cModelDir?: string; roughMode?: 0 | 1 | 2 | 3; apiKey?: string; verify?: boolean;
-  }): Promise<{ provider: ProviderConfig; report: LocalH3DoctorReport }> {
-    return request<{ provider: ProviderConfig; report: LocalH3DoctorReport }>(
+  }): Promise<{ provider: ProviderConfig; report: LocalH3DoctorReport; missingVideoNodes?: string[] }> {
+    return request<{ provider: ProviderConfig; report: LocalH3DoctorReport; missingVideoNodes?: string[] }>(
       '/local-h3/connect',
       {
         method: 'POST',

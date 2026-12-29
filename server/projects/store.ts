@@ -1,29 +1,30 @@
+import { canvasSaves } from './canvas-saves.ts';
+import { normalizeGroups } from '../../shared/canvas-groups.ts';
+import { withFileLock } from './project-file-lock.ts';
+import { LibraryWriter } from './library-lock.ts';
+import { readIssueCode, readRegistry } from './listing.ts';
+import type { ProjectListIssue } from '../../shared/project-list.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
+import { settleVideoOrder } from './video-order.ts';
 import { FileCache } from '../file-cache.ts';
 import { pipeline } from 'node:stream/promises';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { commitImportedAsset } from './import-cancellation.ts';
+import { createReadStream, existsSync } from 'node:fs';
 import {
   type FileHandle,
-  copyFile,
-  link,
-  open,
   lstat,
-  mkdir,
   readdir,
   readFile,
   realpath,
-  rm,
   stat,
-  writeFile,
 } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import lockfile from 'proper-lockfile';
+import { requireProjectsLocation } from './location.ts';
+import { inLibrary, projectFiles } from './project-files.ts';
 import type { ProjectAccess } from './source-access.ts';
-import { renameWithRetry } from '../rename-with-retry.ts';
+export { writeJsonAtomic } from './project-files.ts';
 import { buildAssetUrl, isExternalAssetUrl, isSubtitlePath } from '../../shared/asset-urls.ts';
-import { canvasDisplayName, defaultCanvasName } from '../../shared/canvas-names.ts';
 import { canvasPortMode } from '../../shared/canvas-ports.ts';
 import { OFFICIAL_MATERIAL_PRESETS } from '../../shared/material-presets.ts';
 import { lipsyncConflictIssue, NodeValidationError } from '../../shared/node-validation.ts';
@@ -49,18 +50,10 @@ import type {
 } from '../../shared/types.ts';
 import { removeAssetThumbnails } from '../media/thumbnails.ts';
 import { extractVideoPosterFrame } from '../media/ffmpeg.ts';
-import {
-  probeImageBufferDimensions,
-  probeImageFileDimensions,
-} from '../media/image-dimensions.ts';
+import { probeImageBufferDimensions, probeImageFileDimensions } from '../media/image-dimensions.ts';
 import { takeKey, takeUsage } from './analytics.ts';
 import { storedAssetIndex, storedCanvas } from './asset-paths.ts';
-import {
-  assetIndexDocument,
-  PROJECT_SCHEMA_VERSION,
-  ProjectSchemaError,
-  readProjectFile,
-} from './schema.ts';
+import { assetIndexDocument, PROJECT_SCHEMA_VERSION, ProjectSchemaError, readProjectFile } from './schema.ts';
 
 export { buildAssetUrl };
 function validateNewLipsyncConnections(next: CanvasDocument, previousEdges: CanvasEdge[] = []) {
@@ -235,17 +228,6 @@ export function defaultSubdirForAsset(
   return 'files';
 }
 
-export async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.tmp-${randomUUID()}`;
-  try {
-    await writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-    await renameWithRetry(tmpPath, filePath);
-  } finally {
-    await rm(tmpPath, { force: true }).catch(() => undefined);
-  }
-}
-
 export async function readJsonFile<T>(filePath: string): Promise<T> {
   const raw = await readFile(filePath, 'utf8');
   return JSON.parse(raw) as T;
@@ -269,32 +251,6 @@ export function sanitizeFilename(raw: string): string {
   return base || `asset-${Date.now()}`;
 }
 
-function defaultNodeLabel(nodeType: NodeType): string {
-  switch (nodeType) {
-    case 'text':
-      return '文本节点';
-    case 'script':
-      return '剧本节点';
-    case 'image':
-      return '图片节点';
-    case 'video':
-      return '视频节点';
-    case 'director':
-      return '导演台';
-    case 'editor':
-      return '剪辑器';
-    case 'audio':
-      return '音频节点';
-    case 'stage3d':
-      return '3D 虚拟片场';
-  }
-}
-
-interface LinkedProjectRecord {
-  id: string;
-  rootDir: string;
-}
-
 export interface CreateProjectInput {
   id?: string;
   name: string;
@@ -303,9 +259,11 @@ export interface CreateProjectInput {
   aspectRatio?: AspectRatio;
   tags?: string[];
   adaptationMeta?: ProjectAdaptationMeta;
+  locale?: string;
   initialCanvasName?: string;
   initialNodes?: CanvasNode[];
   initialEdges?: CanvasEdge[];
+  initialGroups?: CanvasDocument['groups'];
 }
 
 function hasDimensions({ width, height }: { width?: number; height?: number }) {
@@ -332,58 +290,8 @@ export interface SaveAssetBufferOptions {
   durationSec?: number;
 }
 
-export const CANVAS_REVISION_PATTERN = /^[a-f0-9]{64}$/;
-
-function canonicalizeValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(canonicalizeValue);
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      const v = (value as Record<string, unknown>)[key];
-      if (v !== undefined) {
-        out[key] = canonicalizeValue(v);
-      }
-    }
-    return out;
-  }
-  return value;
-}
-
-export function computeCanvasRevision(
-  canvas: Pick<CanvasDocument, 'id' | 'projectId' | 'name' | 'nodes' | 'edges' | 'consistencyLock'>,
-): string {
-  const payload = canonicalizeValue({
-    id: canvas.id,
-    projectId: canvas.projectId,
-    name: canvas.name,
-    nodes: canvas.nodes,
-    edges: canvas.edges,
-    consistencyLock: canvas.consistencyLock ?? null,
-  });
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-}
-
-export class CanvasRevisionConflictError extends Error {
-  readonly code = 'CANVAS_REVISION_CONFLICT';
-  readonly expectedRevision: string;
-  readonly currentRevision: string;
-
-  constructor(expectedRevision: string, currentRevision: string) {
-    super(
-      `Canvas revision conflict: expected ${expectedRevision}, but current canvas revision is ${currentRevision}. Re-read the canvas before writing.`,
-    );
-    this.name = 'CanvasRevisionConflictError';
-    this.expectedRevision = expectedRevision;
-    this.currentRevision = currentRevision;
-  }
-}
-
-export interface CanvasWriteOptions {
-  expectedRevision?: string;
-  preserveLipsyncConflicts?: boolean;
-}
+import { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions } from './canvas-revision.ts';
+export { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions };
 
 // Hash the same relative references on read, save and optimistic revision checks.
 function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
@@ -395,6 +303,7 @@ function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
 }
 
 export interface AddNodeInput {
+  locale?: string;
   id?: string;
   type: NodeType;
   position?: { x: number; y: number };
@@ -410,20 +319,7 @@ async function checkNewCanvasPath(file: string) {
   }
 }
 
-async function writeNewCanvas(file: string, canvas: CanvasDocument) {
-  await checkNewCanvasPath(file);
-  await writeJsonAtomic(file, canvas);
-}
-
-// Recovery identity and guarded execution state stay on the server.
-export function clientProject(project: ProjectMetadata) {
-  if (!project.videoOrders) return project;
-  return {
-    ...project,
-    videoOrders: project.videoOrders.map(({ id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy, take }) =>
-      ({ id, jobId, taskId, workspaceId, canvasId, nodeId, status, waitTimedOut, actualCostUsd, inputKey, supersededBy, take: { modelId: take?.modelId } })),
-  };
-}
+export { clientProject } from './video-order.ts';
 
 export interface UserDataScope {
   accountId: string;
@@ -431,10 +327,12 @@ export interface UserDataScope {
 }
 
 export class ProjectStore {
-  readonly projectsRoot: string;
+  readonly hosted: boolean;
+  get projectsRoot() { return this.library.location.dir; }
+  readonly library: LibraryWriter;
+  get projectsSource() { return this.library.location.source; }
   onWrite?: (projectId: string) => void;
   private readonly projectLocks = new Map<string, Promise<unknown>>();
-
   // Lists and nested services (remake, adaptation, MCP) share one store.
   // Keep the caller's predicate local to this request, including async work.
   private readonly readAccess = new AsyncLocalStorage<ProjectAccess>();
@@ -444,7 +342,6 @@ export class ProjectStore {
     return this.readAccess.run(parent ? id => parent(id) && allowed(id) : allowed, run);
   }
 
-  readonly hosted: boolean;
   private readonly userData = new AsyncLocalStorage<string | null>();
 
   // Only the host may supply this identity. A project permission alone cannot
@@ -474,38 +371,35 @@ export class ProjectStore {
       return await this.creating.run(roots, () =>
         this.readAccess.run(id => roots.has(id) || allowed(id), initialize));
     } catch (error) {
-      for (const rootDir of roots.values()) await rm(rootDir, { recursive: true, force: true });
+      for (const rootDir of roots.values()) await this.files.rm(rootDir, { recursive: true, force: true });
       throw error;
     } finally {
       roots.clear();
     }
   }
 
-  constructor(projectsRoot?: string, options: { hosted?: boolean } = {}) {
+  readonly imageBatches: boolean;
+  readonly mediaBatches: boolean;
+  private readonly settingsLocale?: () => Promise<string | undefined>;
+  async creationNames(locale?: string) {
+    return (await import('./default-names.ts')).creationNames(locale, this.settingsLocale, this.hosted);
+  }
+  constructor(projectsRoot?: string, options: { hosted?: boolean; settingsLocale?: () => Promise<string | undefined> } = {}, env: NodeJS.ProcessEnv = process.env) {
+    this.mediaBatches = env.OPENTV_MEDIA_BATCHES === '1';
+    this.imageBatches = this.mediaBatches;
+    this.settingsLocale = options.settingsLocale;
     this.hosted = options.hosted ?? false;
-    this.projectsRoot = path.resolve(
-      projectsRoot ??
-        process.env.OPENTV_PROJECTS_DIR ??
-        path.join(os.homedir(), 'OpenTVProjects'),
-    );
+    this.library = new LibraryWriter(requireProjectsLocation(env, { projectsRoot }), env.OPENTV_PROJECTS_REVISION, env);
   }
 
-  // The server and standalone MCP share files but have independent queues.
-  private async withFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
-    let lost: Error | undefined;
-    const release = await lockfile.lock(file, {
-      realpath: false, // Both metadata files can be created or atomically replaced.
-      stale: 15_000,
-      retries: { retries: 90, minTimeout: 20, maxTimeout: 250, randomize: true },
-      onCompromised: error => { lost = error; },
-    });
-    try {
-      const result = await fn();
-      if (lost) throw lost;
-      return result;
-    } finally {
-      if (!lost) await release();
-    }
+  private readonly files = projectFiles(() => this.library.assertCurrent());
+
+  private readonly saves = canvasSaves(this.files.writeJsonAtomic);
+  readonly withPartialCanvasSave = this.saves.withPartialCanvasSave;
+
+  private async writeNewCanvas(file: string, canvas: CanvasDocument) {
+    await checkNewCanvasPath(file);
+    await this.files.writeJsonAtomic(file, canvas);
   }
 
   // A canvas mutator may register assets and set a cover while already holding
@@ -526,7 +420,7 @@ export class ProjectStore {
     const key = sanitizeId(projectId);
     const prev = this.projectLocks.get(key) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(async () =>
-      this.withFileLock(path.join(await this.resolveProjectRoot(key), 'project.json'), fn),
+      withFileLock(this.library, path.join(await this.resolveProjectRoot(key), 'project.json'), fn),
     );
     const tracked = next.then(
       () => undefined,
@@ -556,36 +450,31 @@ export class ProjectStore {
   }
 
   async ensureRoot(): Promise<void> {
-    await mkdir(this.projectsRoot, { recursive: true });
+    this.library.assertCurrent();
   }
 
   async ensureProjectLayout(projectRoot: string): Promise<void> {
-    await mkdir(projectRoot, { recursive: true });
-    await mkdir(path.join(projectRoot, 'canvases'), { recursive: true });
-    await mkdir(path.join(projectRoot, 'sessions'), { recursive: true });
+    await this.files.mkdir(projectRoot, { recursive: true });
+    await this.files.mkdir(path.join(projectRoot, 'canvases'), { recursive: true });
+    await this.files.mkdir(path.join(projectRoot, 'sessions'), { recursive: true });
     for (const subdir of ASSET_SUBDIRS) {
-      await mkdir(path.join(projectRoot, 'assets', subdir), { recursive: true });
+      await this.files.mkdir(path.join(projectRoot, 'assets', subdir), { recursive: true });
     }
   }
 
-  private async readLinkedRecords(): Promise<LinkedProjectRecord[]> {
-    try {
-      const records = await readJsonFile<LinkedProjectRecord[]>(this.linkedRegistryPath);
-      return Array.isArray(records) ? records : [];
-    } catch {
-      return [];
-    }
+  private readLinkedRecords(onIssue?: (issue: ProjectListIssue) => void) {
+    return readRegistry(this.linkedRegistryPath, isCanonicalProjectId, onIssue);
   }
 
   // Always acquire the registry after the project, including when unlinking.
   private async updateLinkedRecords(id: string, rootDir?: string): Promise<void> {
     await this.ensureRoot();
-    await this.withFileLock(this.linkedRegistryPath, async () => {
+    await withFileLock(this.library, this.linkedRegistryPath, async () => {
       const linked = await this.readLinkedRecords();
       const records = linked.filter(item => item.id !== id && (!rootDir || item.rootDir !== rootDir));
       if (rootDir) records.push({ id, rootDir });
       else if (records.length === linked.length) return;
-      await writeJsonAtomic(this.linkedRegistryPath, records);
+      await this.files.writeJsonAtomic(this.linkedRegistryPath, records);
     });
   }
 
@@ -600,7 +489,7 @@ export class ProjectStore {
         const rootDir = path.join(this.projectsRoot, id);
         try {
           // Claim the directory exclusively, including for concurrent imports of the same ZIP.
-          await mkdir(rootDir);
+          await this.files.mkdir(rootDir);
           roots?.set(id, rootDir);
           return { id, rootDir };
         } catch (error) {
@@ -615,6 +504,7 @@ export class ProjectStore {
     const allowed = this.readAccess.getStore();
     if (allowed && !allowed(projectId)) throw new Error(`Project not found: ${projectId}`);
     const id = sanitizeId(projectId);
+    this.library.assertCurrent();
     const managedPath = path.join(this.projectsRoot, id);
     if (existsSync(path.join(managedPath, 'project.json'))) {
       return managedPath;
@@ -630,46 +520,52 @@ export class ProjectStore {
   private metadata = new FileCache<ProjectMetadata>(512);
   private indexes = new FileCache<Record<string, AssetItem>>(64);
 
-  async listProjects(onSchemaError?: (message: string) => void): Promise<ProjectMetadata[]> {
+  async listProjects(
+    onSchemaError?: (message: string) => void,
+    onIssue?: (issue: ProjectListIssue) => void,
+  ): Promise<ProjectMetadata[]> {
     await this.ensureRoot();
     const entries = await readdir(this.projectsRoot, { withFileTypes: true });
     const projects: ProjectMetadata[] = [];
     const seenIds = new Set<string>();
     const allowed = this.readAccess.getStore();
 
+    const readEntry = async (id: string, rootDir: string, linked: boolean) => {
+      if (allowed && !allowed(id)) return;
+      const metaPath = path.join(rootDir, 'project.json');
+      try {
+        const meta = await this.metadata.read(metaPath, () => readProjectFile('project', metaPath));
+        if (!isCanonicalProjectId(meta.id)) {
+          throw new ProjectSchemaError('Invalid project metadata.');
+        }
+        if (allowed && !allowed(meta.id)) return;
+        meta.rootDir = rootDir;
+        if (linked) meta.linkedExternal = true;
+        projects.push(meta);
+        seenIds.add(meta.id);
+      } catch (error) {
+        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+        // An arbitrary folder without project.json is not a managed project.
+        if (missing && !linked) return;
+        if (error instanceof ProjectSchemaError) onSchemaError?.(error.message);
+        const code = missing ? 'linked_missing' : readIssueCode(error);
+        onIssue?.(allowed || this.hosted ? { code } : { code, entry: id });
+      }
+    };
+
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) {
-        continue;
-      }
-      if (allowed && !allowed(entry.name)) continue;
-      const metaPath = path.join(this.projectsRoot, entry.name, 'project.json');
-      try {
-        const meta = await this.metadata.read(metaPath, () => readProjectFile('project', metaPath));
-        if (allowed && !allowed(meta.id)) continue;
-        meta.rootDir = path.join(this.projectsRoot, entry.name);
-        projects.push(meta);
-        seenIds.add(meta.id);
-      } catch (error) {
-        if (error instanceof ProjectSchemaError) onSchemaError?.(error.message);
+      if (entry.isDirectory() && !entry.name.startsWith('.')) {
+        await readEntry(entry.name, path.join(this.projectsRoot, entry.name), false);
       }
     }
 
-    const linked = await this.readLinkedRecords();
+    // A shared registry cannot be attributed to a particular hosted user.
+    const linked = await this.readLinkedRecords(allowed || this.hosted ? undefined : onIssue);
     for (const record of linked) {
-      if (seenIds.has(record.id) || (allowed && !allowed(record.id))) continue;
-      const metaPath = path.join(record.rootDir, 'project.json');
-      try {
-        const meta = await this.metadata.read(metaPath, () => readProjectFile('project', metaPath));
-        if (allowed && !allowed(meta.id)) continue;
-        meta.rootDir = record.rootDir;
-        meta.linkedExternal = true;
-        projects.push(meta);
-        seenIds.add(meta.id);
-      } catch (error) {
-        if (error instanceof ProjectSchemaError) onSchemaError?.(error.message);
-      }
+      if (!seenIds.has(record.id)) await readEntry(record.id, record.rootDir, true);
     }
 
+    this.library.assertCurrent();
     projects.sort(
       (a, b) =>
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
@@ -699,7 +595,8 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
     const canvasId = 'canvas-1';
-    const canvasName = input.initialCanvasName?.trim() || defaultCanvasName(1);
+    const names = await this.creationNames(input.locale);
+    const canvasName = input.initialCanvasName?.trim() || names.canvasName();
     const canvasFile = `canvases/${canvasId}.canvas.json`;
 
     const canvas: CanvasDocument = attachCanvasRevision({
@@ -709,6 +606,7 @@ export class ProjectStore {
       name: canvasName,
       nodes: input.initialNodes ?? [],
       edges: input.initialEdges ?? [],
+      ...(input.initialGroups && { groups: normalizeGroups(input.initialGroups, input.initialNodes ?? []) }),
       viewport: { x: 0, y: 0, zoom: 1 },
       createdAt: now,
       updatedAt: now,
@@ -717,7 +615,7 @@ export class ProjectStore {
     const project: ProjectMetadata = {
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id,
-      name: input.name.trim() || '未命名创作项目',
+      name: input.name.trim() || names.project,
       description: input.description,
       kind: input.kind ?? 'short-drama',
       rootDir,
@@ -742,27 +640,15 @@ export class ProjectStore {
     };
 
     this.notifyWrite(id);
-    await writeNewCanvas(path.join(rootDir, canvasFile), canvas);
-    await writeJsonAtomic(path.join(rootDir, 'project.json'), project);
+    await this.writeNewCanvas(path.join(rootDir, canvasFile), canvas);
+    await this.files.writeJsonAtomic(path.join(rootDir, 'project.json'), project);
     return { project, canvas };
   }
 
   async updateProject(
     projectId: string,
-    patch: Partial<
-      Pick<
-        ProjectMetadata,
-        | 'name'
-        | 'description'
-        | 'kind'
-        | 'aspectRatio'
-        | 'activeCanvasId'
-        | 'coverAssetPath'
-        | 'entities'
-        | 'tags'
-        | 'sourceTemplateId'
-      >
-    >,
+    patch: Partial<Pick<ProjectMetadata, 'name' | 'description' | 'kind' | 'aspectRatio' | 'activeCanvasId' |
+      'coverAssetPath' | 'entities' | 'tags' | 'sourceTemplateId'>>,
   ): Promise<ProjectMetadata> {
     return this.withMetadataWrite(projectId, async () => {
       const project = await this.getProject(projectId);
@@ -778,7 +664,7 @@ export class ProjectStore {
         updatedAt: new Date().toISOString(),
       };
       this.notifyWrite(project.id);
-      await writeJsonAtomic(path.join(project.rootDir, 'project.json'), updated);
+      await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), updated);
       return updated;
     });
   }
@@ -789,47 +675,55 @@ export class ProjectStore {
     return this.withProjectLock(projectId, async () => {
       const project = await this.getProject(projectId);
       if (order) {
-        const orders = (project.videoOrders ??= []);
-        const index = orders.findIndex(o => o.taskId === order.taskId && o.accountHash === order.accountHash
-          && o.workspaceId === order.workspaceId);
-        const previous = orders[index];
-        if (previous && previous.id !== order.id) throw new Error('Video order already recorded / 视频订单已记录');
-        if (previous?.status === 'saved' || previous?.status === 'failed' || (previous?.status === 'succeeded' && order.status === 'pending')) return project;
-        if (previous?.status === 'succeeded' || order.status !== 'succeeded') deltaUsd = 0;
-        if (previous) orders[index] = { ...order, supersededBy: order.supersededBy ?? previous.supersededBy };
-        else orders.push(order);
+        const cost = settleVideoOrder(project, order, deltaUsd, 'Video order already recorded / 视频订单已记录');
+        if (cost === undefined) return project;
+        deltaUsd = cost;
       }
       project.totalCostUsd = Number(((project.totalCostUsd ?? 0) + deltaUsd).toFixed(6));
       project.updatedAt = new Date().toISOString();
       this.notifyWrite(project.id);
-      await writeJsonAtomic(path.join(project.rootDir, 'project.json'), project);
+      await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), project);
       return project;
     });
   }
 
-  async deleteProject(
-    projectId: string,
-    opts: { deleteFiles?: boolean } = {},
-  ): Promise<void> {
+  async supersedeVideoBatch(projectId: string, last: VideoOrder, jobId: string) {
     await this.withProjectLock(projectId, async () => {
       const project = await this.getProject(projectId);
+      const orders = project.videoOrders?.filter(o => o.canvasId === last.canvasId && o.nodeId === last.nodeId);
+      if (!last.batch || orders?.at(-1)?.batch?.key !== last.batch.key) return;
+      const batch = orders.filter(o => o.batch?.id === last.batch!.id);
+      if (batch.some(o => o.status !== 'failed' && o.status !== 'saved' || o.batch?.awaitingDelivery)) return;
+      for (const order of batch) order.supersededBy ??= jobId;
+      this.notifyWrite(projectId);
+      await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), project);
+    });
+  }
+
+  // Hold the project lock only while opening guards, never during a provider wait.
+  async claimVideoNodes(projectId: string, claim: (project: ProjectMetadata) => void) {
+    await this.withProjectLock(projectId, async () => claim(await this.getProject(projectId)));
+  }
+
+  async deleteProject(projectId: string, opts: { deleteFiles?: boolean } = {}): Promise<void> {
+    await this.withProjectLock(projectId, async () => {
+      const project = await this.getProject(projectId);
+      if ((!project.linkedExternal || opts.deleteFiles) && existsSync(path.join(project.rootDir, '.opentv', 'video-locks'))) {
+        (await import('../workflows/media-batches.ts')).removeIdleVideoGuards(project.rootDir);
+      }
       await this.updateLinkedRecords(project.id);
       if (!project.linkedExternal || opts.deleteFiles) {
         // Make the project unresolvable before recursive removal reaches the
         // lock directory. proper-lockfile tolerates an already removed lock.
-        await rm(path.join(project.rootDir, 'project.json'), { force: true });
-        await rm(project.rootDir, { recursive: true, force: true });
+        await this.files.rm(path.join(project.rootDir, 'project.json'), { force: true });
+        await this.files.rm(project.rootDir, { recursive: true, force: true });
       }
     });
   }
 
   async linkFolder(
     absPath: string,
-    opts: {
-      name?: string;
-      kind?: ProjectMetadata['kind'];
-      aspectRatio?: AspectRatio;
-    } = {},
+    opts: { locale?: string; name?: string; kind?: ProjectMetadata['kind']; aspectRatio?: AspectRatio } = {},
   ): Promise<{ project: ProjectMetadata; canvas: CanvasDocument }> {
     // A local folder has no trusted project ID to authorize before opening it.
     if (this.readAccess.getStore()) throw new Error('Project not found');
@@ -837,19 +731,20 @@ export class ProjectStore {
     if (!path.isAbsolute(absPath)) {
       throw new Error('linkFolder requires an absolute directory path');
     }
-    await mkdir(resolvedDir, { recursive: true });
+    await this.files.mkdir(resolvedDir, { recursive: true });
     const dirStat = await stat(resolvedDir);
     if (!dirStat.isDirectory()) {
       throw new Error(`Path is not a directory: ${resolvedDir}`);
     }
 
-    return this.withFileLock(path.join(resolvedDir, 'project.json'), () => this.linkFolderUnlocked(resolvedDir, opts));
+    return withFileLock(this.library, path.join(resolvedDir, 'project.json'), () => this.linkFolderUnlocked(resolvedDir, opts));
   }
 
   private async linkFolderUnlocked(
     resolvedDir: string,
-    opts: { name?: string; kind?: ProjectMetadata['kind']; aspectRatio?: AspectRatio },
+    opts: { locale?: string; name?: string; kind?: ProjectMetadata['kind']; aspectRatio?: AspectRatio },
   ) {
+    const names = await this.creationNames(opts.locale);
     await this.readAssetIndex(resolvedDir);
     const metaPath = path.join(resolvedDir, 'project.json');
     const now = new Date().toISOString();
@@ -870,7 +765,7 @@ export class ProjectStore {
           schemaVersion: PROJECT_SCHEMA_VERSION,
           id: canvasId,
           projectId: project.id,
-          name: defaultCanvasName(1),
+          name: names.canvasName(),
           nodes: [],
           edges: [],
           viewport: { x: 0, y: 0, zoom: 1 },
@@ -926,7 +821,7 @@ export class ProjectStore {
         schemaVersion: PROJECT_SCHEMA_VERSION,
         id: canvasId,
         projectId: id,
-        name: defaultCanvasName(1),
+        name: names.canvasName(),
         nodes: [],
         edges: [],
         viewport: { x: 0, y: 0, zoom: 1 },
@@ -963,8 +858,8 @@ export class ProjectStore {
 
     if (newCanvasPath) await checkNewCanvasPath(newCanvasPath);
     await this.ensureProjectLayout(resolvedDir);
-    if (newCanvasPath) await writeNewCanvas(newCanvasPath, canvas);
-    await writeJsonAtomic(metaPath, project);
+    if (newCanvasPath) await this.writeNewCanvas(newCanvasPath, canvas);
+    await this.files.writeJsonAtomic(metaPath, project);
     await this.updateLinkedRecords(project.id, resolvedDir);
 
     return { project, canvas: attachCanvasRevision(canvas) };
@@ -1015,9 +910,10 @@ export class ProjectStore {
     projectId: string,
     input: {
       id?: string;
-      name?: string;
+      name?: string; locale?: string;
       nodes?: CanvasNode[];
       edges?: CanvasEdge[];
+      groups?: CanvasDocument['groups'];
       viewport?: CanvasViewport;
       activate?: boolean;
       agentSource?: { canvasId: string; revision: string };
@@ -1037,12 +933,8 @@ export class ProjectStore {
       const id = input.id
         ? sanitizeId(input.id)
         : `canvas-${nextOrder + 1}-${randomUUID().slice(0, 4)}`;
-      const existingNames = new Set(project.canvases.map((c) => canvasDisplayName(c.name)));
-      let nextNum = nextOrder + 1;
-      while (existingNames.has(defaultCanvasName(nextNum))) {
-        nextNum += 1;
-      }
-      const name = input.name?.trim() || defaultCanvasName(nextNum);
+      const existingNames = new Set(project.canvases.map((c) => c.name));
+      const name = input.name?.trim() || (await this.creationNames(input.locale)).canvasName(nextOrder + 1, existingNames);
       const file = `canvases/${id}.canvas.json`;
       const now = new Date().toISOString();
 
@@ -1053,6 +945,7 @@ export class ProjectStore {
         name,
         nodes: input.nodes ?? [],
         edges: input.edges ?? [],
+        ...(input.groups && { groups: normalizeGroups(input.groups, input.nodes ?? []) }),
         viewport: input.viewport ?? { x: 0, y: 0, zoom: 1 },
         createdAt: now,
         updatedAt: now,
@@ -1073,8 +966,8 @@ export class ProjectStore {
       ];
 
       this.notifyWrite(project.id);
-      await writeNewCanvas(path.join(project.rootDir, file), doc);
-      await writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
+      await this.writeNewCanvas(path.join(project.rootDir, file), doc);
+      await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
         ...project,
         activeCanvasId: input.agentSource || input.activate === false ? project.activeCanvasId : id,
         canvases: nextCanvases,
@@ -1088,7 +981,7 @@ export class ProjectStore {
     projectId: string,
     canvasId: string,
     patch: Partial<
-      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>
+      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>
     >,
     options?: CanvasWriteOptions,
   ): Promise<CanvasDocument> {
@@ -1109,22 +1002,22 @@ export class ProjectStore {
     for (const node of before) {
       if (node.type === 'editor') continue;
       for (const take of node.data.takeHistory ?? []) {
-        const key = takeKey(take);
-        if (retained.has(key)) continue;
-        retained.add(key);
-        removed.push(takeUsage(node, take));
+        const usage = takeUsage(node, take);
+        if (!usage || retained.has(takeKey(take))) continue;
+        retained.add(takeKey(take));
+        removed.push(usage);
       }
     }
     if (!removed.length) return;
     (project.archivedTakeUsage ??= []).push(...removed);
-    await writeJsonAtomic(path.join(project.rootDir, 'project.json'), project);
+    await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), project);
   }
 
   private async updateCanvasUnlocked(
     projectId: string,
     canvasId: string,
     patch: Partial<
-      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>
+      Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>
     >,
     options?: CanvasWriteOptions,
   ): Promise<CanvasDocument> {
@@ -1146,9 +1039,21 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
 
+    const input = patch.groups === undefined ? existing.groups : patch.groups;
+    if (patch.nodes && patch.groups === undefined && existing.groups?.length) {
+      const groupIds = new Set(existing.groups.map(g => g.id));
+      if (patch.nodes.some(n => groupIds.has(n.id))) {
+        throw new ProjectSchemaError('Node ID conflicts with an existing canvas group.');
+      }
+    }
+    const groups = input === undefined ? undefined : normalizeGroups(input, patch.nodes ?? existing.nodes);
+    if (patch.groups !== undefined && (!Array.isArray(patch.groups) || patch.groups.length !== groups?.length)) {
+      throw new ProjectSchemaError('Invalid canvas groups. Use an empty array to clear groups.');
+    }
     const updated: CanvasDocument = attachCanvasRevision({
       ...existing,
       ...patch,
+      ...(groups !== undefined && { groups }),
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id: existing.id,
       projectId: project.id,
@@ -1156,25 +1061,9 @@ export class ProjectStore {
     });
     if (patch.edges && !options?.preserveLipsyncConflicts) validateNewLipsyncConnections(updated, existing.edges);
 
-    const nextCanvases = project.canvases.map((item) =>
-      item.id === canvasId
-        ? {
-            ...item,
-            name: updated.name,
-            nodeCount: updated.nodes.length,
-            updatedAt: now,
-          }
-        : item,
-    );
-
     this.notifyWrite(project.id);
     if (patch.nodes) await this.archiveRemovedTakes(project, existing.nodes, updated.nodes);
-    await writeJsonAtomic(absPath, updated);
-    await writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
-      ...project,
-      canvases: nextCanvases,
-      updatedAt: now,
-    });
+    await this.saves.save(project, absPath, updated, () => options?.onCanvasCommit?.(updated));
 
     return updated;
   }
@@ -1183,10 +1072,10 @@ export class ProjectStore {
     projectId: string,
     canvasId: string | undefined,
     mutator: (canvas: CanvasDocument) => Promise<{
-      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>>;
+      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>>;
       meta: T;
     }> | {
-      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'viewport' | 'consistencyLock'>>;
+      patch: Partial<Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>>;
       meta: T;
     },
     options?: CanvasWriteOptions,
@@ -1241,8 +1130,8 @@ export class ProjectStore {
         const canvas = await readProjectFile('canvas', canvasPath);
         await this.archiveRemovedTakes(project, canvas.nodes, []);
       }
-      await rm(canvasPath, { force: true });
-      await writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
+      await this.files.rm(canvasPath, { force: true });
+      await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
         ...project,
         activeCanvasId: nextActiveId,
         canvases: remaining,
@@ -1256,13 +1145,14 @@ export class ProjectStore {
   async duplicateCanvas(
     projectId: string,
     canvasId: string,
-    newName?: string,
+    newName?: string, locale?: string,
   ): Promise<CanvasDocument> {
     const source = await this.getCanvas(projectId, canvasId);
     return this.createCanvas(projectId, {
-      name: newName?.trim() || `${source.name} 副本`,
+      name: newName?.trim() || `${source.name} ${(await this.creationNames(locale)).copy}`,
       nodes: structuredClone(source.nodes),
       edges: structuredClone(source.edges),
+      groups: structuredClone(source.groups),
       viewport: source.viewport ? { ...source.viewport } : undefined,
       activate: true,
       preserveLipsyncConflicts: true,
@@ -1298,7 +1188,7 @@ export class ProjectStore {
         ...(input.width ? { width: input.width } : {}),
         ...(input.height ? { height: input.height } : {}),
         data: {
-          label: input.data?.label ?? defaultNodeLabel(input.type),
+          label: input.data?.label ?? (await this.creationNames(input.locale)).nodes[input.type],
           nodeType: input.type,
           status: 'idle',
           ...input.data,
@@ -1483,7 +1373,7 @@ export class ProjectStore {
     await this.withMetadataWrite(project.id, async () => {
       const index = await this.readAssetIndex(project.rootDir);
       if (await mutate(index) === false) return;
-      await writeJsonAtomic(
+      await this.files.writeJsonAtomic(
         path.join(project.rootDir, 'assets-index.json'),
         assetIndexDocument(storedAssetIndex(index)),
       );
@@ -1699,9 +1589,9 @@ export class ProjectStore {
     const absPath = path.join(project.rootDir, relativePath);
 
     await this.readAssetIndex(project.rootDir);
-    await mkdir(path.dirname(absPath), { recursive: true });
+    await this.files.mkdir(path.dirname(absPath), { recursive: true });
     this.notifyWrite(project.id);
-    await writeFile(absPath, opts.buffer);
+    await this.files.writeFile(absPath, opts.buffer);
 
     const hasExplicitDims = hasDimensions(opts);
     const probedDims =
@@ -1777,7 +1667,7 @@ export class ProjectStore {
       const posterRel = `assets/thumbnails/cover-${rawStem}.jpg`;
       const posterAbs = path.join(latest.rootDir, posterRel);
       this.notifyWrite(latest.id);
-      const ok = await extractVideoPosterFrame(absPath, posterAbs, signal);
+      const ok = await inLibrary(this.library, () => extractVideoPosterFrame(absPath, posterAbs, signal));
       if (ok) {
         await this.updateProject(latest.id, { coverAssetPath: posterRel });
       }
@@ -1789,7 +1679,7 @@ export class ProjectStore {
   async importAssetFile(
     projectId: string,
     sourceAbsPath: string,
-    opts: Omit<SaveAssetBufferOptions, 'buffer'>,
+    opts: Omit<SaveAssetBufferOptions, 'buffer'> & { deferCover?: (publish: () => Promise<void>) => void },
     opened?: { handle: FileHandle; signal: AbortSignal },
   ): Promise<AssetItem> {
     const project = await this.getProject(projectId);
@@ -1807,7 +1697,7 @@ export class ProjectStore {
     const absPath = path.join(project.rootDir, relativePath);
 
     await this.readAssetIndex(project.rootDir);
-    await mkdir(path.dirname(absPath), { recursive: true });
+    await this.files.mkdir(path.dirname(absPath), { recursive: true });
     this.notifyWrite(project.id);
     if (opened) {
       const destination = path.dirname(absPath);
@@ -1815,17 +1705,16 @@ export class ProjectStore {
       if (path.relative(root, await realpath(destination)) !== path.join('assets', subdir)) {
         throw new Error('Invalid asset destination');
       }
-      const output = createWriteStream(absPath, { flags: 'wx' });
+      const output = this.files.createWriteStream(absPath, { flags: 'wx' });
       try {
         await pipeline(opened.handle.createReadStream({ autoClose: false }), output, { signal: opened.signal });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await rm(absPath, { force: true });
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await this.files.rm(absPath, { force: true });
         throw error;
       }
     } else {
-      await copyFile(sourceAbsPath, absPath);
+      await this.files.copyFile(sourceAbsPath, absPath);
     }
-
     const hasExplicitDims = hasDimensions(opts);
     const probedDims =
       kind === 'image' && !hasExplicitDims
@@ -1870,12 +1759,12 @@ export class ProjectStore {
       createdAt: new Date().toISOString(),
     };
 
-    await this.updateAssetIndex(project, (index) => {
-      index[item.relativePath] = item;
-    });
+    const signal = opened?.signal ?? opts.signal;
+    await this.updateAssetIndex(project, index => commitImportedAsset(index, item.relativePath, item, absPath, signal));
 
-    await this.ensureProjectCover(project, kind, relativePath, absPath, opened?.signal ?? opts.signal);
-
+    const publish = () => this.ensureProjectCover(project, kind, relativePath, absPath, signal);
+    if (opts.deferCover) opts.deferCover(publish);
+    else await publish();
     return item;
   }
 
@@ -1968,7 +1857,7 @@ export class ProjectStore {
       for (const segment of relativePath.split('/').slice(0, -1)) {
         directory = path.join(directory, segment);
         try {
-          await mkdir(directory);
+          await this.files.mkdir(directory);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
           if (!(await lstat(directory)).isDirectory()) return 'changed';
@@ -1977,7 +1866,7 @@ export class ProjectStore {
     }
     if (path.relative(root, await realpath(parent)) !== expectedParent) return 'changed';
     const staging = path.join(parent, '.recover-' + randomUUID());
-    const file = await open(staging, 'wx', 0o600);
+    const file = await this.files.open(staging, 'wx', 0o600);
     try {
       const hash = createHash('sha256');
       const reader = candidate.getReader();
@@ -2005,7 +1894,7 @@ export class ProjectStore {
             path.relative(root, await realpath(parent)) !== expectedParent) return 'changed';
         try {
           // Exclusive publication also protects a file restored manually during the upload.
-          await link(staging, destination);
+          await this.files.link(staging, destination);
         } catch (error) {
           const code = (error as NodeJS.ErrnoException).code;
           if (code === 'EEXIST') return 'changed';
@@ -2019,7 +1908,7 @@ export class ProjectStore {
         return 'ready';
       });
     } finally {
-      await rm(staging, { force: true });
+      await this.files.rm(staging, { force: true });
     }
   }
 
@@ -2029,7 +1918,7 @@ export class ProjectStore {
     const normalizedRel = path.relative(project.rootDir, absPath).split(path.sep).join('/');
     await this.updateAssetIndex(project, async (index) => {
       this.notifyWrite(project.id);
-      await rm(absPath, { force: true });
+      await this.files.rm(absPath, { force: true });
       await removeAssetThumbnails(project.rootDir, normalizedRel);
       delete index[normalizedRel];
     });
@@ -2130,14 +2019,14 @@ export class ProjectStore {
       id: `user-${randomUUID().slice(0, 8)}`,
       source: 'user',
     };
-    await writeJsonAtomic(this.userMaterialsPath, [preset, ...existing]);
+    await this.files.writeJsonAtomic(this.userMaterialsPath, [preset, ...existing]);
     return preset;
   }
 
   async deleteUserMaterial(id: string): Promise<void> {
     if (!this.userMaterialsPath || !existsSync(this.userMaterialsPath)) return;
     const existing = await readJsonFile<MaterialPreset[]>(this.userMaterialsPath);
-    await writeJsonAtomic(
+    await this.files.writeJsonAtomic(
       this.userMaterialsPath,
       existing.filter((m) => m.id !== id),
     );

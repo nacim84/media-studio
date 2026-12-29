@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { selectTextModels } from '@/platform/models';
-import type { CanvasDocument, CanvasNode } from '@shared/types';
-import { CODEX_IMAGE_MODEL_ID } from '@shared/local-agent-models';
+import type { CanvasNode } from '@shared/types';
 import { useAppStore } from '@/store/useAppStore';
 import {
   evaluateCanvasNodeAvailability,
@@ -9,6 +8,10 @@ import {
 } from './nodeModelAvailability';
 
 export function useNodeAvailabilityEvaluator(forExecution = false) {
+  const canvas = useAppStore(s => forExecution ? s.getActiveCanvas() : undefined);
+  const projectAspectRatio = useAppStore(s => s.getActiveProject()?.aspectRatio);
+  const entities = useAppStore(s => canvas?.consistencyLock?.locked ? s.getActiveProject()?.entities : undefined);
+  const defaults = useAppStore(s => s.userSettings.defaultModels);
   const models = useAppStore(s => s.models);
   const providers = useAppStore(s => s.providers);
   const localAgents = useAppStore(s => s.localAgents);
@@ -33,11 +36,14 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
       undefined,
       { native: true, hostDefaults: standalone ? undefined : modelDefaults },
     );
-    return (node: CanvasNode, canvas?: CanvasDocument): NodeModelAvailability =>
+    return (node: CanvasNode, plannedNodeIds?: ReadonlySet<string>): NodeModelAvailability =>
       evaluateCanvasNodeAvailability({
-        forExecution,
-        node,
+        forExecution, locale,
         canvas,
+        plannedNodeIds,
+        projectAspectRatio, entities,
+        preferredModelId: node.type === 'image' || node.type === 'audio' || node.type === 'video' ? defaults?.[node.type] : undefined,
+        node,
         models,
         textModels: textSelection.textModels,
         selectedTextModelId: textSelection.selectedModelId,
@@ -48,11 +54,12 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
         modelsLoaded,
         modelsStatus,
         modelWarnings,
-        locale,
         isZh: locale === 'zh-CN',
       });
   }, [
-    forExecution,
+    forExecution, locale,
+    canvas,
+    projectAspectRatio, entities, defaults,
     models,
     providers,
     localAgents,
@@ -64,7 +71,6 @@ export function useNodeAvailabilityEvaluator(forExecution = false) {
     modelWarnings,
     defaultTextModel,
     modelDefaults,
-    locale,
   ]);
 }
 
@@ -81,6 +87,5 @@ export function useMissingAccountModel() {
 
 export function useNodeRunAvailability(node: CanvasNode): NodeModelAvailability {
   const evaluate = useNodeAvailabilityEvaluator(true);
-  const canvas = useAppStore(s => node.data.model?.trim() === CODEX_IMAGE_MODEL_ID ? s.getActiveCanvas() : undefined);
-  return useMemo(() => evaluate(node, canvas), [evaluate, node, canvas]);
+  return useMemo(() => evaluate(node), [evaluate, node]);
 }

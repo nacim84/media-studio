@@ -92,7 +92,7 @@ for (const [type, model, chained] of [
   const picker = '[data-testid="dock-models-btn"]';
   const codex = `[data-testid="${chained ? 'dock-model-switch' : 'dock-local-agent'}-${model.id}"]`;
   async function openPicker() {
-    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}?lang=zh-CN`, { waitUntil: 'domcontentloaded' });
     const nodeSelector = `[data-id="${node.id}"]`;
     await page.waitForSelector(nodeSelector, { visible: true });
     await page.click(nodeSelector);

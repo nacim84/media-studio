@@ -1,6 +1,6 @@
 import { isUiUrl } from './window-security.ts';
 import type { Updater } from './updates.ts';
-import { viewPaths, findActivation, type Activation } from './activation.ts';
+import { viewPaths, findActivation, relaunchArgs, type Activation } from './activation.ts';
 import { lstatSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 
@@ -33,6 +33,11 @@ export function save(profile: string, target: string, route: string | Activation
     return false;
   }
   return true;
+}
+
+export function restartArgs(profile: string, version: string, args: string[], pending: Activation[]) {
+  if (pending.length && !save(profile, version, pending)) throw new Error('Cannot preserve pending opens');
+  return relaunchArgs(args);
 }
 
 export function saveRestart(profile: string, target: string, pending: Activation[], win: Electron.BrowserWindow | null, origin: string | null) {
@@ -70,12 +75,13 @@ export function consume(profile: string, version: string, isolated: boolean, que
 // The service is already stopped. Never leave a headless, unusable process
 // behind if Squirrel rejects the handoff after quitAndInstall returns.
 export function afterCommit(profile: string, app: Pick<Electron.App, 'getVersion' | 'relaunch' | 'quit'>,
-  staged: { updater: Updater; target: string } | null, pending: Activation[]) {
+  staged: { updater: Updater; target: string } | null, pending: Activation[], rejected?: (error: unknown) => void) {
   const saved = staged && pending.length && save(profile, staged.target, pending);
   let recovering = false;
   function recover() {
     if (recovering) return;
     recovering = true;
+    if (staged) staged.updater.autoInstallOnAppQuit = false;
     // An explicit restart can also have left a target-version handoff.
     // Retire it before saving the pending opens for the still-running version.
     if (saved || !staged) consume(profile, staged?.target ?? '', false, [], true);
@@ -90,7 +96,11 @@ export function afterCommit(profile: string, app: Pick<Electron.App, 'getVersion
   staged.updater.once('error', recover);
   try {
     staged.updater.quitAndInstall(true, true);
-  } catch {
-    recover();
+  } catch (error) {
+    try {
+      rejected?.(error);
+    } finally {
+      recover();
+    }
   }
 }

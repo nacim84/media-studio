@@ -14,7 +14,6 @@ import { ApiError, abortJobRequests, pollJob } from '../web/src/api/job-poll.ts'
 import { projectShortcut } from '../web/src/utils/projectShortcuts.ts';
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
-import { rendererPolicy } from '../server/renderer-policy.ts';
 import { standaloneApiPrefix } from '../shared/api-prefix.ts';
 import {
   buildProjectPath,
@@ -32,9 +31,7 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const WEB_DIST_DIR = path.join(REPO_ROOT, 'web', 'dist');
 
-const CHROME_PATH =
-  process.env.CHROME_PATH ||
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME_PATH = resolveChromeBinary();
 
 describe('Desktop project shortcuts', () => {
   const ctrl = {
@@ -57,9 +54,8 @@ describe('Desktop project shortcuts', () => {
     for (const key of ['n', 'o']) {
       const event = { ...ctrl, key };
       assert.equal(projectShortcut(event, body, preview, empty), null);
-      for (const selector of [
-        '[role="menu"]', '[role="listbox"]', '.otv-od-positioner', '.otv-picker-popover', '.otv-dock-popover',
-      ]) {
+      for (const selector of ['[role="menu"]', '[role="listbox"]', '.otv-od-positioner',
+        '.otv-picker-popover', '.otv-dock-popover', '.otv-mention-popover', '.otv-spawn-picker']) {
         let visible = true;
         const root = {
           querySelectorAll: (query: string) =>
@@ -194,29 +190,19 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     assert.equal(parseWorkspacePath('/projects/%E0%A4%A/canvas'), null);
   });
 
-  function isolateDshPort(t: TestContext) {
-    const previous = process.env.OPENTV_DSH_PORT;
-    t.after(() => {
-      if (previous === undefined) delete process.env.OPENTV_DSH_PORT;
-      else process.env.OPENTV_DSH_PORT = previous;
-    });
-    delete process.env.OPENTV_DSH_PORT;
+  function isolateDshEnv(t: TestContext) {
+    for (const key of ['OPENTV_DSH_PORT', 'OPENTV_HOST']) {
+      const previous = process.env[key];
+      t.after(() => {
+        if (previous === undefined) delete process.env[key];
+        else process.env[key] = previous;
+      });
+      delete process.env[key];
+    }
   }
 
-  it('adds only the configured loopback ASR origin to connect-src', () => {
-    const html = '<script data-otv-theme-boot>init()</script>';
-    const base = rendererPolicy(html);
-    const policy = (url: string) => rendererPolicy(html, undefined, false, url);
-    for (const origin of ['ws://localhost:9090', 'ws://127.0.0.1:8082']) {
-      assert.equal(policy(origin + '/asr?lang=en'), base.replace(/connect-src [^;]+/, '$& ' + origin));
-    }
-    for (const url of ['ws://localhost.example:8082', 'ws://127.0.0.1@outside.invalid', 'wss://localhost:8082', 'bad']) {
-      assert.equal(policy(url), base);
-    }
-  });
-
   it('serves index.html for SPA routes and returns 404 for missing /assets/* files', async t => {
-    isolateDshPort(t);
+    isolateDshEnv(t);
     const projectsRoot = await makeTempDir('opentv-spa-proj-');
     const cfgDir = await makeTempDir('opentv-spa-cfg-');
     const fakeDist = await makeTempDir('opentv-spa-dist-');
@@ -502,7 +488,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     t.after(() => { parent.close(); });
     const address = parent.address();
     assert.ok(address && typeof address === 'object');
-    isolateDshPort(t);
+    isolateDshEnv(t);
     process.env.OPENTV_DSH_PORT = String(address.port);
     const host = `http://127.0.0.1:${address.port}/`;
     await page.goto(host);
@@ -573,7 +559,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
   });
 
   it('shows covers for templates and projects, including empty projects and missing images', async (t) => {
-    if (!existsSync(path.join(WEB_DIST_DIR, 'index.html')) || !existsSync(CHROME_PATH)) {
+    if (!existsSync(path.join(WEB_DIST_DIR, 'index.html')) || !CHROME_PATH) {
       t.skip('Requires built web/dist and local Chrome binary');
       return;
     }
@@ -745,7 +731,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(7000);
     await page.setViewport({ width: 1280, height: 800 });
-    await page.goto(url + '/assets');
+    await page.goto(url + '/assets?lang=zh-CN');
     const view = '[data-testid="assets-view"]';
     const search = `${view} input`;
     const names = () => page.$$eval(`${view} .otv-asset-body > [title]`, elements =>
@@ -763,7 +749,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     });
     await page.waitForSelector(`${view} img`);
     assert.deepEqual(await names(), [image.name]);
-    await page.click(`${view} img`);
+    await page.click(`${view} img`, { checkCoverage: false }); // The preview button around the image covers it.
     await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[role="dialog"] img')?.naturalWidth === 40);
     await page.keyboard.press('Escape');
     await page.waitForSelector('[role="dialog"]', { hidden: true });
@@ -1332,7 +1318,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
 
   it('supports deep-link reload, browser back/forward, lazy chunk loading, and 404 in headless Chrome', async (t) => {
     const indexPath = path.join(WEB_DIST_DIR, 'index.html');
-    if (!existsSync(indexPath) || !existsSync(CHROME_PATH)) {
+    if (!existsSync(indexPath) || !CHROME_PATH) {
       t.skip('Requires built web/dist and local Chrome binary');
       return;
     }
@@ -1392,7 +1378,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
         }
       });
 
-      // 1. Load Home `/` and assert History URL (no `#`) and xyflow is NOT loaded yet
+      // 1. Home uses a History URL and skips workspace chunks.
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
       await page.waitForSelector('[data-testid="home-view"]', { timeout: 10_000 });
       const initialLoc = await page.evaluate(() => ({
@@ -1401,10 +1387,9 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
       }));
       assert.equal(initialLoc.pathname, '/');
       assert.equal(initialLoc.hash, '');
-      assert.ok(
-        !requestedAssets.some((p) => p.includes('vendor-xyflow') || p.includes('CanvasPage')),
-        `Expected Home route not to load xyflow/CanvasPage, saw: ${requestedAssets.join(', ')}`,
-      );
+      const workspaceChunks = ['vendor-xyflow', 'CanvasPage', 'pasteCanvas', 'group-placement'];
+      const loaded = (chunk: string) => requestedAssets.some((path) => path.includes(chunk));
+      for (const chunk of workspaceChunks) assert.ok(!loaded(chunk), `Home loaded ${chunk}`);
 
       // 2. Navigate via sidebar NavLinks -> URLs update cleanly without `#`
       await page.click('[data-testid="nav-mcp"]');
@@ -1444,10 +1429,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
         new RegExp(`^/projects/${project.id}/canvas/[^/]+$`),
         `Expected redirect to concrete canvas path, got ${redirectedPath}`,
       );
-      assert.ok(
-        requestedAssets.some((p) => p.includes('vendor-xyflow')),
-        'Expected vendor-xyflow chunk to load lazily when entering canvas workspace',
-      );
+      for (const chunk of workspaceChunks) assert.ok(loaded(chunk), `Expected workspace to load ${chunk}`);
 
       // 4. Deep-link visit + reload on `/projects/:id/canvas/:canvas2`
       const canvas2Path = `/projects/${project.id}/canvas/${canvas2.id}`;

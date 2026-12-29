@@ -483,6 +483,9 @@ export interface NodeEntrySnapshot {
   nodeId: string;
   entryVars: StoryVariableMap;
   pathBeforeEntry: string[];
+  /** Earlier visits omitted from the bounded path, if any. */
+  pathOffset?: number;
+  previousChoiceNodeId?: string | null;
   enteredAtSeq: number;
 }
 
@@ -496,6 +499,7 @@ export interface PlaySessionState {
   status: PlaySessionStatus;
   variables: StoryVariableMap;
   currentPath: string[];
+  pathOffset?: number;
   unlockedNodeIds: string[];
   unlockedEndingIds: string[];
   lastChoiceNodeId: string | null;
@@ -717,7 +721,7 @@ export interface StoryNodeGenerateResult {
   posterPath?: string;
   modelId: string;
   providerId: string;
-  estimatedCostUsd: number;
+  estimatedCostUsd?: number;
   usedParentLastFrame: boolean;
   parentNodeId?: string;
   report: MediaSwapReport;
@@ -730,7 +734,7 @@ export interface StoryBatchGenerateResult {
   generatedNodeIds: string[];
   skippedNodeIds: string[];
   failedNodes: Array<{ nodeId: string; message: string }>;
-  totalEstimatedCostUsd: number;
+  totalEstimatedCostUsd?: number;
 }
 
 export interface StoryCanvasLinkRequest {

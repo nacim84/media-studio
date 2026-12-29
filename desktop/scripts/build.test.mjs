@@ -17,7 +17,7 @@ import { getWindowsInstallationDirName } from 'app-builder-lib/out/targets/targe
 import { stageH3, useBundledEncoder } from './build-h3.mjs';
 import { generateLicenses } from './licenses.mjs';
 
-test('storage scans and native confirmation copy stay out of the startup import graph', async () => {
+test('storage, native confirmations and MCP deep links stay out of the startup import graph', async () => {
   const { metafile } = await build({
     absWorkingDir: path.resolve(import.meta.dirname, '..'),
     entryPoints: ['src/main.ts'], outdir: 'dist', platform: 'node', format: 'esm',
@@ -31,7 +31,8 @@ test('storage scans and native confirmation copy stay out of the startup import 
   }
   const copy = metafile.inputs['src/storage.ts'].imports.find(dep => dep.path === '../shared/storage.ts');
   assert.equal(copy?.kind, 'dynamic-import', 'a scan must not load confirmation strings');
-  for (const file of ['src/storage.ts', '../shared/storage.ts', '../shared/update-cache-text.json']) {
+  assert.ok(eager.has('../shared/web-external-url.ts'), 'keep the web popup guard available at startup');
+  for (const file of ['src/storage.ts', '../shared/storage.ts', '../shared/update-cache-text.json', '../shared/external-urls.ts']) {
     assert.ok(metafile.inputs[file], file + ' should be bundled');
     assert.ok(!eager.has(file), file + ' should load on demand');
   }
@@ -767,6 +768,12 @@ test('NSIS cleanup targets the packaged entry only for actual uninstalls and has
   assert.match(macro, /\$\{IfNot\} \$\{isUpdated\}[\s\S]+nsExec::Exec \/TIMEOUT=30000/);
   assert.ok(macro.includes('ELECTRON_RUN_AS_NODE'));
   assert.ok(macro.includes('resources\\app-server\\server\\mcp\\cleanup-cli.mjs'));
+  const retry = macro.split('!endif')[1].split('${EndIf}')[0];
+  assert.ok(retry.includes('Delete "$INSTDIR\\${APP_EXECUTABLE_FILENAME}"'));
+  assert.match(retry, /StrCpy \$0 40\s+retryExecutable:\s+ClearErrors[\s\S]+IfErrors 0 executableDone/);
+  assert.match(retry, /IntCmp \$0 0 executableTimeout\s+Sleep 250\s+IntOp \$0 \$0 - 1\s+Goto retryExecutable/);
+  assert.match(retry, /executableTimeout:[\s\S]+executable-delete-timeout[\s\S]+executableDone:/);
+  assert.doesNotMatch(macro, /\b(?:Abort|Quit|SetErrorLevel)\b/);
   const build = await readFile(new URL('build.mjs', import.meta.url), 'utf8');
   assert.ok(build.includes('../server/mcp/cleanup-cli.ts'));
 });

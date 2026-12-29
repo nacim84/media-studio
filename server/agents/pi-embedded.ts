@@ -3,13 +3,12 @@ import { activeCharge } from './charge.ts';
 import { mayUseCredits } from '../../shared/agent-action.ts';
 import { agentProviderModelId } from '../../shared/agent-model-id.ts';
 import path from 'node:path';
-import { InMemoryCredentialStore } from '@earendil-works/pi-ai';
+import { InMemoryCredentialStore, type Api, type Model } from '@earendil-works/pi-ai';
 import {
   createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager,
   type ResourceLoader, type ToolDefinition, type ToolCallEvent,
 } from '@earendil-works/pi-coding-agent';
 import { applyOpenCodeSession } from '../providers/compatible.ts';
-import { appendTextPath } from '../providers/text-url.ts';
 import { LinkError } from '../providers/link.ts';
 import { readErrorBody } from '../providers/error-body.ts';
 import { buildOpenDesignWorkspaceHeaders, WorkspaceUnavailableError } from '../providers/opendesign.ts';
@@ -21,11 +20,12 @@ import { OPENTV_MCP_RESOURCES, OPENTV_MCP_TOOL_MAP, type McpDeps } from '../mcp/
 import type { OpenTvAgentTool, OpenTvToolContext } from './pi-contract.ts';
 import { AgentTurnError } from './turn-error.ts';
 import { TurnSummary } from './turn-summary.ts';
-import { selectAgentModel } from './pi-models.ts';
+import { resolvePiTransport, selectAgentModel } from './pi-models.ts';
 import { requiresConfirmation } from './turn-policy.ts';
 import type { ProviderAdapterCallbacks } from './adapters.ts';
 import { classifyAgentTool, normalizeOpenTvToolName } from '../../shared/agent-utils.ts';
 import { createOpenTvAgentTools } from './pi-tools.ts';
+import { isConflictBlockedTool } from './turn-guard.ts';
 
 interface PiTurn {
   authorizeText: (route: import('./text-target.ts').TextRoute) => Promise<void>;
@@ -38,13 +38,15 @@ interface PiTurn {
   deps: McpDeps;
   cwd: string;
   systemPrompt: string;
+  language: ReturnType<typeof import('./turn-language.ts').turnLanguage>;
   requested: string;
+  selection?: import('./director-funding.ts').PiSelection;
   context: OpenTvToolContext & { signal: AbortSignal };
 }
 
 const planTools = new Set([
   'opentv_update_plan', 'opentv_get_project_snapshot', 'opentv_read_canvas_file', 'opentv_list_project_files',
-  'opentv_doctor', 'opentv_list_canvases', 'opentv_get_canvas', 'opentv_get_node',
+  'opentv_doctor', 'opentv_list_canvases', 'opentv_get_canvas', 'opentv_validate_canvas', 'opentv_get_node',
   'opentv_list_models', 'opentv_list_assets', 'opentv_inspect_media', 'opentv_list_templates',
   'opentv_get_job', 'opentv_list_jobs', 'opentv_read_tool_result', 'opentv_local_h3_status',
   'opentv_interactive_list', 'opentv_interactive_get', 'opentv_interactive_validate',
@@ -67,7 +69,12 @@ function modeAllows(mode: OpenTvToolContext['mode'], name: string, input?: Recor
 }
 
 // A closed resource set. Never ask the default loader to scan the user's home or the project.
-function resources(prompt: string, tools: OpenTvAgentTool[], ctx: OpenTvToolContext): ResourceLoader {
+function resources(
+  prompt: string,
+  tools: OpenTvAgentTool[],
+  ctx: OpenTvToolContext,
+  turn?: McpDeps['turn'],
+): ResourceLoader {
   const path = '<inline:opentv>';
   let declined = false;
   const deny = (reason = ctx.blockMessage?.()) => {
@@ -81,6 +88,9 @@ function resources(prompt: string, tools: OpenTvAgentTool[], ctx: OpenTvToolCont
     const tool = tools.find((item) => item.name === toolName);
     if (!tool || !modeAllows(ctx.mode, toolName, input) || ctx.signal?.aborted) {
       return { block: true, reason: 'Unavailable tool' };
+    }
+    if (!tool.readOnly && isConflictBlockedTool(toolName) && turn?.revisionConflict) {
+      return deny('Canvas revision conflict: the canvas changed outside this turn, so writes are closed for this turn. Stop and ask the user to send a new message.');
     }
     if (toolName === 'opentv_run_workflow') {
       const issue = ctx.workflowIssue?.(input);
@@ -155,7 +165,7 @@ function customTool(tool: OpenTvAgentTool, { context, deps }: PiTurn): ToolDefin
   };
 }
 
-function history(turn: PiTurn, provider: string, model: string) {
+function history(turn: PiTurn, model: Model<Api>) {
   // The host owns the current prompt and creates no placeholder on disk.
   const manager = SessionManager.inMemory(turn.cwd);
   for (const msg of turn.prior) {
@@ -167,7 +177,7 @@ function history(turn: PiTurn, provider: string, model: string) {
       const text = msg.content || '[Tool calls only]';
       manager.appendMessage({
         role: 'assistant', content: [{ type: 'text', text }], timestamp,
-        api: 'openai-completions', provider, model: msg.modelId || model, stopReason: 'stop',
+        api: model.api, provider: model.provider, model: msg.modelId || model.id, stopReason: 'stop',
         usage: {
           input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
@@ -215,14 +225,14 @@ export async function runPiTurn(turn: PiTurn): Promise<void> {
 
 async function executeTurn(turn: PiTurn): Promise<void> {
   const { context, deps, assistantMsg, session, cwd } = turn;
-  const progress = new TurnSummary();
+  const progress = new TurnSummary(turn.language.copy);
   const toolContext = { ...context, recordResult: progress.record.bind(progress) };
   const { signal, projectId, canvasId } = context;
   const sessionId = session.id;
   const messageId = assistantMsg.id;
   const fields = { projectId, sessionId, canvasId };
   signal.throwIfAborted();
-  const { source, model: info } = await selectAgentModel(deps.providers, turn.requested, signal);
+  const { source, model: info } = turn.selection ?? await selectAgentModel(deps.providers, turn.requested, signal);
   const [baseUrl, key] = await Promise.all([source.baseUrl(), source.apiKey()]);
   signal.throwIfAborted();
   if (!baseUrl || key === undefined) throw new AgentTurnError('not_signed_in', 'Authentication required.');
@@ -231,14 +241,16 @@ async function executeTurn(turn: PiTurn): Promise<void> {
     refreshOnCreate: false, signal,
   });
   const workspaceId = await source.workspaceId?.();
+  // Session authorization stays bound to the configured URL.
+  const transport = resolvePiTransport(source.providerId, baseUrl, info.id);
   runtime.registerProvider(source.id, {
-    baseUrl, api: 'openai-completions', authHeader: Boolean(key),
+    baseUrl: transport.baseUrl, api: transport.api, authHeader: transport.authHeader && Boolean(key),
     headers: buildOpenDesignWorkspaceHeaders(workspaceId),
     models: [{
       id: info.id, name: info.name, reasoning: info.reasoning, input: info.input,
       contextWindow: info.contextWindow ?? 32768, maxTokens: info.maxTokens ?? 4096,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      compat: { supportsStore: false, supportsDeveloperRole: false },
+      compat: transport.compat,
     }],
   });
   // The completions SDK requires a non-empty value even for anonymous servers.
@@ -256,7 +268,7 @@ async function executeTurn(turn: PiTurn): Promise<void> {
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
       if (!key) headers.delete('authorization');
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.href !== appendTextPath(new URL(baseUrl), 'chat/completions').href) {
+      if (url.href !== transport.endpoint) {
         throw new AgentTurnError('model_unavailable', 'The text endpoint changed.');
       }
       applyOpenCodeSession(url, headers, deps.conversationKey);
@@ -293,7 +305,7 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;
   const prompt = [turn.systemPrompt,
     'Use the registered opentv_ tool names. Local imports use project assetRelativePath only.',
-    await director.read(deps)].filter(Boolean).join('\n\n');
+    await director.read(deps), turn.language.instruction].filter(Boolean).join('\n\n');
   let updateError: Error | undefined;
   let updates = Promise.resolve();
   const { session: pi } = await createAgentSession({
@@ -308,11 +320,11 @@ async function executeTurn(turn: PiTurn): Promise<void> {
         signal.throwIfAborted();
         return context.confirm(request);
       },
-    }),
+    }, deps.turn),
     settingsManager: SettingsManager.inMemory({
       retry: { enabled: false, provider: { maxRetries: 0 } }, compaction: { enabled: false },
     }),
-    sessionManager: history(turn, source.id, model.id),
+    sessionManager: history(turn, model),
   });
   const abort = () => { void pi.abort(); };
   let settled = false;

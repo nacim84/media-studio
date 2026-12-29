@@ -91,6 +91,16 @@ function resolvePrismMode(
   return 'prod';
 }
 
+export function injectPrismBootstrapIntoHtml(
+  html: string,
+  envVars: Record<string, string | undefined> = process.env,
+  forceOff = false,
+): string {
+  return forceOff || resolvePrismMode(undefined, envVars) === 'off'
+    ? html.replace('<html ', '<html data-prism-off ')
+    : html;
+}
+
 function sha256Hex(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex');
 }
@@ -227,6 +237,7 @@ export async function loadRepositoryTemplates(
         i18n: raw.i18n,
         nodes: Array.isArray(raw.nodes) ? raw.nodes : [],
         edges: Array.isArray(raw.edges) ? raw.edges : [],
+        groups: Array.isArray(raw.groups) ? raw.groups : undefined,
         createdAt: raw.createdAt ?? '2026-01-01T00:00:00.000Z',
         updatedAt: raw.updatedAt,
       });

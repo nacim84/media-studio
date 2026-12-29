@@ -1,8 +1,11 @@
+import { MAX_MOUNTED_SKILL_CHARS, MAX_SKILL_COMMAND_LENGTH, skillMarkdown, type SkillImportInput } from '../../shared/skill-authoring.ts';
+import { SkillStoreError } from './error.ts';
+import { sanitizeSlug, validateSkillImport } from './import.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { endpoints } from '../../shared/api-environment.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -10,11 +13,11 @@ import lockfile from 'proper-lockfile';
 import {
   ALLOWED_SKILL_FILE_EXTENSIONS,
   ALLOWED_SKILL_TEXT_EXTENSIONS,
-  buildSkillResourceUri,
   DEFAULT_HOSTED_SKILLS_CATALOG_URL,
   DEFAULT_HOSTED_SKILLS_ORIGIN,
   DEFAULT_HOSTED_SKILLS_PREFIX,
   detectSkillCoverImage,
+  isBundledOnlySkillKey,
   isSafeSkillRelativePath,
   isSkillCategory,
   isSkillExecutionBoundary,
@@ -25,7 +28,7 @@ import {
   SKILL_CATEGORY_CATALOG,
   SKILL_CATALOG_CLOCK_SKEW_MS,
   SKILL_SLUG_PATTERN,
-  validateSkillCatalogManifest,
+  validateOfficialSkillCatalog,
   type SkillCatalogEntry,
   type SkillCatalogManifest,
   type SkillCatalogSourceInfo,
@@ -38,9 +41,11 @@ import {
   type SkillOrigin,
   type SkillRecord,
 } from '../../shared/skill-catalog.ts';
-import { OPENTV_INSTALLER_APP_VERSION, OPENTV_INSTALLER_OWNER } from '../mcp/hosts.ts';
+import { OPENTV_INSTALLER_OWNER } from '../mcp/hosts.ts';
 import { resolveOpenTvHome } from '../mcp/runtime-state.ts';
-import { REPO_ROOT } from '../paths.ts';
+import { skillResourcesRoot } from '../paths.ts';
+
+export { SkillStoreError };
 
 const MAX_SKILL_FILE_BYTES = 512 * 1024;
 const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
@@ -48,20 +53,7 @@ const MAX_FILES_PER_SKILL = 32;
 const DESKTOP_CATALOG_TIMEOUT_MS = 1_500;
 const HOSTED_FETCH_TIMEOUT_MS = 12_000;
 const HOSTED_CACHE_TTL_MS = 5 * 60_000;
-const MAX_MOUNTED_SKILL_CHARS = 12_000;
 const RESERVED_SKILL_IDS = new Set(['all', 'sync', 'import', 'install']);
-
-export class SkillStoreError extends Error {
-  readonly code: string;
-  readonly statusCode: number;
-
-  constructor(code: string, message: string, statusCode = 400) {
-    super(message);
-    this.name = 'SkillStoreError';
-    this.code = code;
-    this.statusCode = statusCode;
-  }
-}
 
 export interface SkillStoreOptions {
   repoSkillsDir?: string;
@@ -94,6 +86,7 @@ interface CustomSkillsRegistryFile {
 }
 
 interface LoadedCatalogBundle {
+  objects?: Record<string, string>;
   manifest: SkillCatalogManifest;
   source: SkillCatalogSourceInfo;
   origin: 'official' | 'hosted';
@@ -114,6 +107,7 @@ export interface InstallSkillResult {
   host: string;
   skillsDirectory: string;
   installedSkills: string[];
+  backupDirectory?: string;
 }
 
 export interface MountedSkillContextResult {
@@ -277,24 +271,6 @@ function inferMediaType(relPath: string): string {
   }
 }
 
-function sanitizeSlug(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .replace(/-{2,}/g, '-')
-    .slice(0, 60);
-  if (!cleaned || !SKILL_SLUG_PATTERN.test(cleaned)) {
-    throw new SkillStoreError(
-      'SKILL_ID_INVALID',
-      `Invalid skill slug "${raw}". Use 3–64 lowercase letters, digits, and hyphens.`,
-      400,
-    );
-  }
-  return cleaned;
-}
-
 async function readSafeFileWithin(baseDir: string, relPath: string): Promise<Buffer> {
   if (!isSafeSkillRelativePath(relPath)) {
     throw new SkillStoreError('SKILL_PATH_UNSAFE', `Unsafe skill relative path: ${relPath}`, 400);
@@ -316,6 +292,14 @@ async function readSafeFileWithin(baseDir: string, relPath: string): Promise<Buf
     throw new SkillStoreError('SKILL_FILE_TOO_LARGE', `Skill file exceeds ${MAX_SKILL_FILE_BYTES} bytes: ${relPath}`, 400);
   }
   return readFile(realCandidate);
+}
+
+function skillFile(rel: string, bytes: Buffer) {
+  const digest = sha256Hex(bytes);
+  return {
+    entry: { path: rel, bytes: bytes.byteLength, sha256: digest, mediaType: inferMediaType(rel), objectKey: `objects/${digest}` },
+    bytes,
+  };
 }
 
 async function scanImportableSkillDir(sourceDir: string): Promise<Array<{ entry: SkillFileManifestEntry; bytes: Buffer }>> {
@@ -378,17 +362,7 @@ async function scanImportableSkillDir(sourceDir: string): Promise<Array<{ entry:
         );
       }
       const bytes = await readFile(realFile);
-      const digest = sha256Hex(bytes);
-      collected.push({
-        entry: {
-          path: rel,
-          bytes: bytes.byteLength,
-          sha256: digest,
-          mediaType: inferMediaType(rel),
-          objectKey: `objects/${digest}`,
-        },
-        bytes,
-      });
+      collected.push(skillFile(rel, bytes));
       if (collected.length > MAX_FILES_PER_SKILL) {
         throw new SkillStoreError(
           'SKILL_IMPORT_INVALID',
@@ -455,7 +429,7 @@ export class SkillStore {
     this.hostedCatalogEnabled = options.hostedCatalogEnabled ?? (() => true);
     this.packagedDesktop = this.env.OPENTV_DESKTOP_APP === '1' && this.env.OPENTV_DESKTOP_PACKAGED === '1';
     this.fetcher = options.fetcher ?? fetch;
-    this.repoSkillsDir = path.resolve(options.repoSkillsDir ?? path.join(REPO_ROOT, 'skills'));
+    this.repoSkillsDir = path.resolve(options.repoSkillsDir ?? path.join(skillResourcesRoot(), 'skills'));
     this.homeDir = path.resolve(options.homeDir ?? resolveOpenTvHome(this.env));
     this.cacheDir = path.join(this.homeDir, 'skills-cache');
     this.customSkillsDir = path.join(this.homeDir, 'custom-skills');
@@ -591,7 +565,7 @@ export class SkillStore {
         500,
       );
     }
-    const validated = validateSkillCatalogManifest(raw);
+    const validated = validateOfficialSkillCatalog(raw);
     if (!validated.ok) {
       throw new SkillStoreError(
         'SKILL_CATALOG_INVALID',
@@ -603,6 +577,16 @@ export class SkillStore {
   }
 
   private async loadCatalogBundle(refresh = false): Promise<LoadedCatalogBundle> {
+    const { communityData } = await import('./marketplace.ts');
+    const [bundle, local] = await Promise.all([this.officialBundle(refresh), communityData(this.repoSkillsDir)]);
+    const skills = [...bundle.manifest.skills];
+    for (const entry of local.skills) {
+      if (!skills.some(s => s.id === entry.id || s.resourceSlug === entry.resourceSlug || s.slashCommand === entry.slashCommand)) skills.push(entry);
+    }
+    return { ...bundle, objects: local.objects, manifest: { ...bundle.manifest, skills } };
+  }
+
+  private async officialBundle(refresh: boolean): Promise<LoadedCatalogBundle> {
     const mode = this.resolveEffectiveSourceMode();
     if (mode === 'repository') {
       const manifest = await this.readRepositoryManifest();
@@ -627,7 +611,7 @@ export class SkillStore {
     if (pending) return pending;
     const previous = this.cachedHostedBundle;
     const request = this.loadHostedCatalog(refresh).then(bundle => {
-      if (!this.hostedCatalogEnabled()) return this.loadCatalogBundle();
+      if (!this.hostedCatalogEnabled()) return this.officialBundle(false);
       const current = this.cachedHostedBundle;
       if (this.packagedDesktop && current && current !== previous) {
         // A late fallback must not replace a successful parallel read of the same or a newer revision.
@@ -649,7 +633,7 @@ export class SkillStore {
   ): Promise<CachedCatalogEnvelope | null> {
     const cached = await readJsonSafe<CachedCatalogEnvelope>(file);
     if (cached?.catalogUrl !== url) return null;
-    const validated = validateSkillCatalogManifest(cached.manifest);
+    const validated = validateOfficialSkillCatalog(cached.manifest);
     if (!validated.ok) return null;
     // A clock rollback can temporarily hide a snapshot without permitting a downgrade.
     // Legacy snapshots lack a desktop verification time and still use the current clock.
@@ -658,13 +642,17 @@ export class SkillStore {
       ? Math.max(Date.now(), verifiedAt)
       : Date.now();
     if (this.packagedDesktop && !acceptDesktopCatalog(validated.manifest, bundled, now)) return null;
-    return cached;
+    return { ...cached, manifest: validated.manifest };
   }
 
   private async writeCatalogSnapshot(
     file: string, envelope: CachedCatalogEnvelope, bundled: SkillCatalogManifest | null,
   ): Promise<void> {
-    const write = () => writeTextAtomic(file, JSON.stringify(envelope, null, 2) + '\n');
+    const write = async () => {
+      const { previousCatalog } = await import('./marketplace.ts');
+      const previous = await previousCatalog(file, envelope.catalogUrl, envelope.manifest.catalogVersion);
+      return writeTextAtomic(file, JSON.stringify({ ...envelope, previous }, null, 2) + '\n');
+    };
     if (!this.packagedDesktop) return write();
     // Fetch outside the lock. Check the latest snapshot again under the lock so concurrent
     // refreshes (including other stores sharing this home) cannot race the atomic rename.
@@ -720,7 +708,7 @@ export class SkillStore {
       }
       const rawBytes = await readResponseBytesWithLimit(res, MAX_MANIFEST_BYTES, 'Hosted skill catalog');
       const rawJson = JSON.parse(rawBytes.toString('utf8')) as unknown;
-      const validated = validateSkillCatalogManifest(rawJson);
+      const validated = validateOfficialSkillCatalog(rawJson);
       if (!validated.ok) {
         throw new Error(`Invalid hosted manifest: ${validated.errors.join('; ')}`);
       }
@@ -788,45 +776,9 @@ export class SkillStore {
     }
   }
 
-  private detectInstalledHosts(skillId: string): string[] {
-    if (!this.includeCustom) return [];
-    const installed: string[] = [];
-    for (const target of this.getInstallTargets()) {
-      const candidate = path.join(target.skillsDirectory, skillId, 'SKILL.md');
-      if (existsSync(candidate)) {
-        installed.push(target.id);
-      }
-    }
-    return installed;
-  }
-
-  private toSkillRecord(
-    entry: SkillCatalogEntry,
-    origin: SkillOrigin,
-    disabledIds: Set<string>,
-  ): SkillRecord {
-    const coverPath =
-      entry.coverImage &&
-      isSafeSkillRelativePath(entry.coverImage) &&
-      isSkillRasterImagePath(entry.coverImage) &&
-      entry.files.some((f) => f.path === entry.coverImage)
-        ? entry.coverImage
-        : detectSkillCoverImage(entry.files);
-    const coverFile = coverPath ? entry.files.find((f) => f.path === coverPath) : undefined;
-    const coverUrl =
-      coverPath && coverFile
-        ? `/api/skills/${encodeURIComponent(entry.id)}/asset?path=${encodeURIComponent(coverPath)}&v=${coverFile.sha256.slice(0, 12)}`
-        : undefined;
-
-    return {
-      ...entry,
-      ...(coverPath ? { coverImage: coverPath } : {}),
-      origin,
-      enabled: !disabledIds.has(entry.id),
-      installedHosts: this.detectInstalledHosts(entry.id),
-      resourceUri: buildSkillResourceUri(entry.resourceSlug),
-      ...(coverUrl ? { coverUrl } : {}),
-    };
+  private async toSkillRecord(entry: SkillCatalogEntry, origin: SkillOrigin, disabledIds: Set<string>) {
+    const { skillRecord } = await import('./marketplace.ts');
+    return skillRecord(this.includeCustom ? this.getInstallTargets() : [], entry, origin, disabledIds, this.repoSkillsDir, this.cacheDir);
   }
 
   private async catalogRecords(bundle: LoadedCatalogBundle): Promise<SkillRecord[]> {
@@ -835,12 +787,12 @@ export class SkillStore {
     const seen = new Set<string>();
     for (const entry of bundle.manifest.skills) {
       seen.add(entry.id);
-      merged.push(this.toSkillRecord(entry, bundle.origin, disabledIds));
+      merged.push(await this.toSkillRecord(entry, bundle.origin, disabledIds));
     }
     for (const custom of customEntries) {
       if (seen.has(custom.id)) continue;
       seen.add(custom.id);
-      merged.push(this.toSkillRecord(custom, 'custom', disabledIds));
+      merged.push(await this.toSkillRecord(custom, 'custom', disabledIds));
     }
 
     return merged;
@@ -853,6 +805,7 @@ export class SkillStore {
     hosts: SkillInstallTargetInfo[];
   }> {
     const bundle = await this.loadCatalogBundle(Boolean(filter.refresh));
+    const { withUpdateState } = await import('./marketplace.ts');
     const merged = await this.catalogRecords(bundle);
     const q = filter.q?.trim().toLowerCase() ?? '';
     const filtered = merged.filter((skill) => {
@@ -876,11 +829,22 @@ export class SkillStore {
     });
 
     return {
-      skills: filtered,
+      skills: filter.enabledOnly ? filtered : await Promise.all(filtered.map(skill => withUpdateState(skill, this.getInstallTargets(), this.repoSkillsDir, this.cacheDir))),
       categories: SKILL_CATEGORY_CATALOG,
       source: { ...bundle.source, generatedAt: bundle.manifest.generatedAt },
       hosts: this.includeCustom ? this.getInstallTargets() : [],
     };
+  }
+
+  async readActiveGuide(skill: SkillRecord) {
+    if (!skill.enabled) throw new SkillStoreError('SKILL_DISABLED', `Skill "${skill.id}" is disabled.`, 409);
+    if (skill.origin !== 'community') return (await this.readSkillFileBytes(skill.id, 'SKILL.md', { requireEnabled: true })).bytes;
+    const { installedGuide } = await import('./marketplace.ts');
+    const target = this.getInstallTargets().find(t => t.id === skill.installedHosts[0]);
+    const dir = target && path.join(target.skillsDirectory, skill.id);
+    if ((await this.readDisabledIds()).has(skill.id)) throw new SkillStoreError('SKILL_DISABLED', `Skill "${skill.id}" is disabled.`, 409);
+    if (!dir || !await installedGuide(dir)) throw new SkillStoreError('SKILL_NOT_INSTALLED', 'Community skill is unavailable.', 409);
+    return readSafeFileWithin(dir, 'SKILL.md');
   }
 
   async listEnabledSkills(): Promise<SkillRecord[]> {
@@ -908,7 +872,7 @@ export class SkillStore {
     const official = bundle.manifest.skills.find(matchEntry);
     if (official) {
       return {
-        skill: this.toSkillRecord(official, bundle.origin, disabledIds),
+        skill: await this.toSkillRecord(official, bundle.origin, disabledIds),
         bundle,
       };
     }
@@ -916,7 +880,7 @@ export class SkillStore {
     const custom = customEntries.find(matchEntry);
     if (custom) {
       return {
-        skill: this.toSkillRecord(custom, 'custom', disabledIds),
+        skill: await this.toSkillRecord(custom, 'custom', disabledIds),
         bundle,
       };
     }
@@ -959,19 +923,15 @@ export class SkillStore {
   async readSkillFileBytes(
     idOrSlug: string,
     relPath = 'SKILL.md',
+    options?: { requireEnabled?: boolean },
   ): Promise<{ skill: SkillRecord; file: SkillFileManifestEntry; bytes: Buffer }> {
-    if (!isSafeSkillRelativePath(relPath)) {
-      throw new SkillStoreError('SKILL_PATH_UNSAFE', `Unsafe skill file path: ${relPath}`, 400);
-    }
+    if (!isSafeSkillRelativePath(relPath)) throw new SkillStoreError('SKILL_PATH_UNSAFE', `Unsafe skill file path: ${relPath}`, 400);
     const found = await this.findSkillWithBundle(idOrSlug);
-    if (!found) {
-      throw new SkillStoreError('SKILL_NOT_FOUND', `Skill not found: ${idOrSlug}`, 404);
-    }
+    if (!found) throw new SkillStoreError('SKILL_NOT_FOUND', `Skill not found: ${idOrSlug}`, 404);
     const { skill, bundle } = found;
+    if (options?.requireEnabled && !skill.enabled) throw new SkillStoreError('SKILL_DISABLED', `Skill "${skill.id}" is disabled.`, 409);
     const fileEntry = skill.files.find((f) => f.path === relPath);
-    if (!fileEntry) {
-      throw new SkillStoreError('SKILL_FILE_NOT_FOUND', `File "${relPath}" is not registered in skill "${skill.id}"`, 404);
-    }
+    if (!fileEntry) throw new SkillStoreError('SKILL_FILE_NOT_FOUND', `File "${relPath}" is not registered in skill "${skill.id}"`, 404);
     return this.readCatalogFile(skill, bundle, fileEntry);
   }
 
@@ -983,9 +943,11 @@ export class SkillStore {
       return { skill, file: fileEntry, bytes };
     }
 
-    if (skill.origin === 'official') {
+    if (skill.origin === 'official' || skill.origin === 'community') {
       const baseDir = path.join(this.repoSkillsDir, skill.id);
-      const bytes = await readSafeFileWithin(baseDir, relPath);
+      const bytes = skill.origin === 'community' && bundle.objects
+        ? Buffer.from(bundle.objects[fileEntry.sha256] ?? '', 'base64')
+        : await readSafeFileWithin(baseDir, relPath);
       const actualDigest = sha256Hex(bytes);
       if (SHA256_HEX_PATTERN.test(fileEntry.sha256) && actualDigest !== fileEntry.sha256) {
         throw new SkillStoreError(
@@ -1084,6 +1046,7 @@ export class SkillStore {
   }
 
   async getSkillDetail(idOrSlug: string, filePath = 'SKILL.md'): Promise<SkillDetail> {
+    const { withUpdateState } = await import('./marketplace.ts');
     const { skill, bytes } = await this.readSkillFileBytes(idOrSlug, filePath);
     const ext = path.extname(filePath).toLowerCase();
     const activeText = ALLOWED_SKILL_TEXT_EXTENSIONS.has(ext)
@@ -1097,7 +1060,7 @@ export class SkillStore {
     }
 
     return {
-      ...skill,
+      ...await withUpdateState(skill, this.getInstallTargets(), this.repoSkillsDir, this.cacheDir),
       markdown: entryMarkdown,
       activeFilePath: filePath,
       fileContents: {
@@ -1114,16 +1077,15 @@ export class SkillStore {
         throw new SkillStoreError('SKILL_NOT_FOUND', `Skill not found: ${idOrSlug}`, 404);
       }
       const disabledIds = await this.readDisabledIds();
-      if (enabled) {
-        disabledIds.delete(found.skill.id);
-      } else {
-        disabledIds.add(found.skill.id);
+      if (enabled && found.skill.origin === 'community' && !found.skill.currentInstall) {
+        throw new SkillStoreError('SKILL_NOT_INSTALLED', 'Install the current community revision before enabling it.', 409);
       }
+      if (enabled) disabledIds.delete(found.skill.id);
+      else disabledIds.add(found.skill.id);
       await this.writeDisabledIds(disabledIds);
-      return {
-        ...found.skill,
-        enabled,
-      };
+      const { withUpdateState } = await import('./marketplace.ts');
+      const updated = await this.toSkillRecord(found.skill, found.skill.origin, disabledIds);
+      return withUpdateState(updated, this.getInstallTargets(), this.repoSkillsDir, this.cacheDir);
     });
   }
 
@@ -1178,7 +1140,7 @@ export class SkillStore {
           targets.push(match);
         }
       } else {
-        targets = allSkills.filter((s) => s.enabled);
+        targets = allSkills.filter((s) => s.enabled && s.origin !== 'community');
       }
 
       // Phase 1: Validate ownership (via lstat so symlinks are never bypassed) & load verified files before touching disk.
@@ -1209,7 +1171,13 @@ export class SkillStore {
               );
             }
           } else {
-            const marker = await readJsonSafe<{ managedBy?: string }>(path.join(targetDir, 'opentv-install.json'));
+            const { installationState } = await import('./marketplace.ts');
+            const { readSkillMarker } = await import('../mcp/skill-target.ts');
+            const marker = await readSkillMarker(targetDir);
+            if (!force && marker?.managedBy === OPENTV_INSTALLER_OWNER && (await installationState(targetDir, marker, skill, this.repoSkillsDir, this.cacheDir)).modified) {
+              if (!options.skillIds) continue;
+              throw new SkillStoreError('SKILL_OWNERSHIP_CONFLICT', 'Local changes preserved. Back them up before replacing this skill.', 409);
+            }
             if (marker?.managedBy !== OPENTV_INSTALLER_OWNER && !force) {
               throw new SkillStoreError(
                 'SKILL_OWNERSHIP_CONFLICT',
@@ -1229,12 +1197,10 @@ export class SkillStore {
 
       // Phase 2: Stage complete package + ownership marker in sibling temp dir, then swap non-destructively.
       await mkdir(resolvedDest, { recursive: true });
+      const { replaceSkillDirectory, installationMarker } = await import('./marketplace.ts');
+      let backupDirectory: string | undefined;
       for (const item of staged) {
-        const stageDir = path.join(resolvedDest, `.opentv-stage-${item.skill.id}-${randomUUID().slice(0, 8)}`);
-        const backupDir = path.join(resolvedDest, `.opentv-backup-${item.skill.id}-${randomUUID().slice(0, 8)}`);
-        let movedBackup = false;
-        try {
-          await mkdir(stageDir, { recursive: true });
+        const backup = await replaceSkillDirectory(item.targetDir, Boolean(force), async stageDir => {
           for (const f of item.files) {
             const outPath = path.resolve(stageDir, f.relPath);
             if (!isInsideDir(outPath, stageDir)) {
@@ -1244,98 +1210,46 @@ export class SkillStore {
           }
           await writeTextAtomic(
             path.join(stageDir, 'opentv-install.json'),
-            JSON.stringify(
-              {
-                managedBy: OPENTV_INSTALLER_OWNER,
-                skillId: item.skill.id,
-                version: item.skill.version,
-                host: hostId,
-                origin: item.skill.origin,
-                repoRoot: path.dirname(this.repoSkillsDir),
-                appVersion: this.env.OPENTV_APP_VERSION?.trim() || OPENTV_INSTALLER_APP_VERSION,
-                ...(item.skill.origin === 'custom' ? {} : {
-                  catalogVersion: bundle.manifest.catalogVersion,
-                  generatedAt: bundle.manifest.generatedAt,
-                }),
-                updatedAt: new Date().toISOString(),
-              },
-              null,
-              2,
-            ) + '\n',
+            installationMarker(item, hostId, this.repoSkillsDir, this.homeDir, this.env.OPENTV_APP_VERSION, bundle.manifest),
           );
-
-          try {
-            await lstat(item.targetDir);
-            await rename(item.targetDir, backupDir);
-            movedBackup = true;
-          } catch (err) {
-            if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
-          }
-
-          await rename(stageDir, item.targetDir);
-          if (movedBackup) {
-            await rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
-          }
-        } catch (err) {
-          if (movedBackup && !existsSync(item.targetDir)) {
-            await rename(backupDir, item.targetDir).catch(() => undefined);
-          }
-          await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
-          throw err;
-        }
+        });
+        if (backup) backupDirectory = backup;
       }
 
       return {
         ok: true,
         host: hostId,
         skillsDirectory: resolvedDest,
+        ...(backupDirectory ? { backupDirectory } : {}),
         installedSkills: staged.map((s) => s.skill.id),
       };
     });
   }
 
-  async importCustomSkill(input: {
-    sourceDir: string;
-    id?: string;
-    category?: SkillCategory;
-    mediaType?: SkillMediaType;
-    executionBoundary?: SkillExecutionBoundary;
-    force?: boolean;
-  }): Promise<SkillRecord> {
+  async importCustomSkill(input: SkillImportInput): Promise<SkillRecord> {
     return this.runSerialized(async () => {
-      if (input.category !== undefined && !isSkillCategory(input.category)) {
-        throw new SkillStoreError('SKILL_IMPORT_INVALID', `Unsupported skill category: ${String(input.category)}`, 400);
-      }
-      if (input.mediaType !== undefined && !isSkillMediaType(input.mediaType)) {
-        throw new SkillStoreError('SKILL_IMPORT_INVALID', `Unsupported skill mediaType: ${String(input.mediaType)}`, 400);
-      }
-      if (input.executionBoundary !== undefined && !isSkillExecutionBoundary(input.executionBoundary)) {
-        throw new SkillStoreError(
-          'SKILL_IMPORT_INVALID',
-          `Unsupported skill executionBoundary: ${String(input.executionBoundary)}`,
-          400,
-        );
-      }
-
-      const collected = await scanImportableSkillDir(input.sourceDir);
+      validateSkillImport(input);
+      const draft = 'draft' in input ? input.draft : undefined;
+      const collected = 'draft' in input
+        ? [skillFile('SKILL.md', Buffer.from(skillMarkdown(input.draft)))]
+        : await scanImportableSkillDir(input.sourceDir);
       const skillMdItem = collected.find((c) => c.entry.path === 'SKILL.md')!;
       const skillMdText = skillMdItem.bytes.toString('utf8');
       const fm = parseSkillFrontmatter(skillMdText);
 
-      const rawId = input.id?.trim() || fm.name || path.basename(path.resolve(input.sourceDir));
+      const rawId = 'draft' in input ? input.draft.id : input.id?.trim() || fm.name || path.basename(path.resolve(input.sourceDir));
       const slug = sanitizeSlug(rawId);
       if (RESERVED_SKILL_IDS.has(slug)) {
         throw new SkillStoreError('SKILL_ID_INVALID', `Skill id "${slug}" is reserved. Choose a different id.`, 400);
       }
-      const slashCommand = `/${slug.slice(0, 36)}`;
+      const slashCommand = `/${slug.slice(0, MAX_SKILL_COMMAND_LENGTH)}`;
 
+      if (isBundledOnlySkillKey(slug)) {
+        const message = `"${slug}" is reserved for a bundled guide. Choose a different id or change the name in SKILL.md.`;
+        throw new SkillStoreError('SKILL_ID_CONFLICT', message, 409);
+      }
       const { skills: existing } = await this.listCatalog();
-      const conflict = existing.find(
-        (s) =>
-          s.id === slug ||
-          s.resourceSlug === slug ||
-          s.slashCommand.toLowerCase() === slashCommand.toLowerCase(),
-      );
+      const conflict = existing.find(s => s.id === slug || s.resourceSlug === slug || s.slashCommand.toLowerCase() === slashCommand);
       if (conflict && conflict.origin !== 'custom') {
         throw new SkillStoreError(
           'SKILL_ID_CONFLICT',
@@ -1343,10 +1257,10 @@ export class SkillStore {
           409,
         );
       }
-      if (conflict && conflict.origin === 'custom' && !input.force) {
+      if (conflict && conflict.origin === 'custom' && ('draft' in input || !input.force)) {
         throw new SkillStoreError(
           'SKILL_ID_CONFLICT',
-          `Custom skill "${slug}" already exists. Pass force=true to overwrite.`,
+          `Custom skill "${slug}" already exists.`,
           409,
         );
       }
@@ -1354,7 +1268,7 @@ export class SkillStore {
       const headingMatch = fm.body.match(/^#\s+(.+)$/m);
       const title = headingMatch?.[1]?.trim() || slug;
       const summary =
-        fm.description?.trim() ||
+        draft?.description || fm.description?.trim() ||
         fm.body
           .split('\n')
           .map((l) => l.trim())
@@ -1362,22 +1276,11 @@ export class SkillStore {
         `Custom imported ${BRAND.displayName} skill (${slug}).`;
 
       const category: SkillCategory = input.category ?? 'workflow-ops';
-      const mediaType: SkillMediaType = input.mediaType ?? 'workflow';
-      const executionBoundary: SkillExecutionBoundary = input.executionBoundary ?? 'canvas-confirm';
+      const mediaType: SkillMediaType = 'draft' in input ? 'workflow' : input.mediaType ?? 'workflow';
+      const executionBoundary: SkillExecutionBoundary = 'draft' in input ? 'canvas-confirm' : input.executionBoundary ?? 'canvas-confirm';
 
       // Discover any opentv_* MCP tool names mentioned inside SKILL.md
       const mentionedTools = [...new Set(skillMdText.match(/\bopentv_[a-z0-9_]+\b/g) ?? [])];
-
-      const destDir = path.join(this.customSkillsDir, slug);
-      await rm(destDir, { recursive: true, force: true });
-      await mkdir(destDir, { recursive: true });
-      for (const item of collected) {
-        const outPath = path.resolve(destDir, item.entry.path);
-        if (!isInsideDir(outPath, destDir)) {
-          throw new SkillStoreError('SKILL_PATH_UNSAFE', `Unsafe skill file path: ${item.entry.path}`, 400);
-        }
-        await writeBufferAtomic(outPath, item.bytes);
-      }
 
       const detectedCover = detectSkillCoverImage(collected.map((c) => c.entry));
       const entry: SkillCatalogEntry = {
@@ -1394,8 +1297,8 @@ export class SkillStore {
         titleEn: title,
         summaryZh: summary.slice(0, 180),
         summaryEn: summary.slice(0, 180),
-        applicableScenariosZh: ['本地导入的自定义创作技能包'],
-        applicableScenariosEn: [`Locally imported custom ${BRAND.displayName} skill package`],
+        applicableScenariosZh: [draft?.description ?? '本地导入的自定义创作技能包'],
+        applicableScenariosEn: [draft?.description ?? `Locally imported custom ${BRAND.displayName} skill package`],
         requiredInputsZh: ['按该技能 SKILL.md 说明提供输入'],
         requiredInputsEn: ['Provide inputs as specified in SKILL.md'],
         expectedDeliverablesZh: ['按该技能 SKILL.md 输出结果（生成前等待确认）'],
@@ -1405,8 +1308,8 @@ export class SkillStore {
         mcpTools: mentionedTools,
         recommendedModels: [],
         aspectRatios: ['9:16', '16:9'],
-        tags: ['自定义', 'local-import'],
-        author: { name: 'Local Import', official: false },
+        tags: ['自定义', draft ? 'local' : 'local-import'],
+        author: { name: draft ? 'Local' : 'Local Import', official: false },
         featured: false,
         entryFile: 'SKILL.md',
         files: collected.map((c) => c.entry),
@@ -1414,7 +1317,34 @@ export class SkillStore {
 
       const currentCustom = await this.readCustomSkills();
       const nextCustom = [...currentCustom.filter((s) => s.id !== slug), entry];
-      await this.writeCustomSkills(nextCustom);
+      const destDir = path.join(this.customSkillsDir, slug);
+      await mkdir(this.customSkillsDir, { recursive: true });
+      // A draft can only claim a new directory, even if an existing one is absent from the catalog.
+      if (!draft) await rm(destDir, { recursive: true, force: true });
+      try {
+        await mkdir(destDir);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          throw new SkillStoreError('SKILL_ID_CONFLICT', 'This skill directory is already in use.', 409);
+        }
+        throw error;
+      }
+      try {
+        for (const item of collected) {
+          const outPath = path.resolve(destDir, item.entry.path);
+          if (!isInsideDir(outPath, destDir)) {
+            throw new SkillStoreError('SKILL_PATH_UNSAFE', `Unsafe skill file path: ${item.entry.path}`, 400);
+          }
+          await writeBufferAtomic(outPath, item.bytes);
+        }
+        await this.writeCustomSkills(nextCustom);
+      } catch (error) {
+        if (draft) {
+          await rm(path.join(destDir, 'SKILL.md'), { force: true }).catch(() => undefined);
+          await rmdir(destDir).catch(() => undefined);
+        }
+        throw error;
+      }
 
       const disabledIds = await this.readDisabledIds();
       disabledIds.delete(slug);
@@ -1518,7 +1448,7 @@ export class SkillStore {
     for (const skill of selectedSkills) {
       if (remainingChars <= 0) break;
       try {
-        const { bytes } = await this.readSkillFileBytes(skill.id, 'SKILL.md');
+        const bytes = await this.readActiveGuide(skill);
         const rawText = bytes.toString('utf8').trim();
         const allowed = Math.min(rawText.length, perSkillBudget, remainingChars);
         const excerpt = rawText.length > allowed ? `${rawText.slice(0, allowed)}\n...[truncated]` : rawText;

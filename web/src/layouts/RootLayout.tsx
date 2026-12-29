@@ -1,3 +1,4 @@
+import { LoginButton } from '../components/common/LoginButton';
 import { PortalContainer } from '../productRoot';
 import { Suspense, lazy, use, useCallback, useEffect, useRef, useState } from 'react';
 import { createTrackingEntryId, trackUiClick } from '../tracking/tracert';
@@ -23,6 +24,8 @@ import { CanvasDraftRecovery } from '../components/chrome/CanvasDraftRecovery';
 import { LazyStyle } from '../components/common/LazyStyle';
 import focusStyles from '../components/modals/modal-dialog.css?inline';
 import { LazyModalHost } from '../components/modals/LazyModalHost';
+import { refreshMigration, useMigration } from '../components/settings/libraryMigration';
+const LibraryMigrationDialog = lazy(() => import('../components/settings/LibraryMigrationDialog'));
 import { useUpdateReady } from '../components/updates/updateReady';
 const LazyUpdateReadyNotice = lazy(() => import('../components/updates/UpdateReadyNotice'));
 import { registerAppNavigate } from '../router/navigation';
@@ -30,11 +33,13 @@ import { buildWorkspacePath, homeTabToPath, pathToHomeTab } from '../router/path
 import { useDocumentMeta } from '../seo/useDocumentMeta';
 import { BillingNotice } from '../components/common/BillingNotice';
 import { markCanvasPendingTemplateLayout } from '../components/canvas/useTemplateAutoLayout';
+import { LOGIN_CHANGE_KEY } from '../store/login-poll';
 import { ACCOUNT_CHANGE_KEY, confirmCanvasLeave, isCanvasDraftChecking, useAppStore, type HomeTab } from '../store/useAppStore';
 import { useRuntimeConfig } from '../store/useRuntimeConfig';
 import { useI18n } from '../store/useI18n';
 import { templateMediaMessage } from '../i18n/template-media';
 import { registerTemplateMediaMessage } from '../utils/errorDisplay';
+import { isPageVisible, subscribePageVisibility } from '../utils/pageVisibility';
 import { isHostChromeMode } from '../utils/hostChrome';
 
 registerTemplateMediaMessage(templateMediaMessage);
@@ -68,11 +73,6 @@ export function RootLayout() {
   const toasts = useAppStore((s) => s.toasts);
   const checkingDraft = useAppStore(s => s.route === 'workspace' && isCanvasDraftChecking(s));
   const [showDraftNotice, setShowDraftNotice] = useState(false);
-  useEffect(() => {
-    if (!checkingDraft) return setShowDraftNotice(false);
-    const timer = window.setTimeout(() => setShowDraftNotice(true), 300);
-    return () => window.clearTimeout(timer);
-  }, [checkingDraft]);
   const draftNotice = checkingDraft && showDraftNotice;
   const canLogin = useAppStore(s => s.canLogin);
   const t = useI18n();
@@ -112,11 +112,15 @@ export function RootLayout() {
   const importProjectZip = useAppStore((s) => s.importProjectZip);
   const pushToast = useAppStore((s) => s.pushToast);
   const updateReady = useUpdateReady();
+  const hosted = Boolean(use(PortalContainer));
+  const migration = useMigration(s => s.open);
+  useEffect(() => {
+    if (!mountedBuild && !hosted) void refreshMigration(true);
+  }, [hosted]);
 
   const [isBundleDragOver, setIsBundleDragOver] = useState(false);
   const bundleDragDepthRef = useRef(0);
 
-  const hosted = Boolean(use(PortalContainer));
   const voiceEnabled = useAppStore(s => s.runtimeConfig.killSwitches?.openSkydive !== false);
   useRuntimeConfig(hosted);
   const hostChrome = !hosted && isHostChromeMode();
@@ -155,8 +159,8 @@ export function RootLayout() {
     }
   }, [openProject, navigate, createProject]);
 
-  // The remake studio polls its own workflow, including on background tabs.
-  const pauseWhenHidden = !hosted && !hostChrome && pathToHomeTab(location.pathname) === 'remake';
+  // Standalone home and editor tabs must receive non-replayable agent and studio commands.
+  const pauseWhenHidden = hosted || hostChrome || pathToHomeTab(location.pathname) === 'remake';
   useEffect(() => subscribeEvents((evt) => {
       handleAppEvent(evt);
       if (evt.type === 'studio:open') {
@@ -348,22 +352,39 @@ export function RootLayout() {
     let scheduled: number | undefined;
     const onFocusOrVisible = () => {
       window.clearTimeout(scheduled);
-      if (document.visibilityState === 'hidden') return;
+      if (!isPageVisible()) return;
       scheduled = window.setTimeout(() => void syncAccountOnReturn(), 30);
     };
+    let remoteStart: number | undefined;
+    const reconcile = () => {
+      remoteStart = undefined;
+      void useAppStore.getState().refreshAccount(true, { skipModels: true, fromOtherTab: true });
+    };
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== ACCOUNT_CHANGE_KEY) return;
+      if (event.key !== ACCOUNT_CHANGE_KEY && event.key !== LOGIN_CHANGE_KEY) return;
       window.clearTimeout(scheduled);
-      void syncAccountOnReturn(true);
+      window.clearTimeout(remoteStart);
+      if (event.key === ACCOUNT_CHANGE_KEY) {
+        remoteStart = undefined;
+        void syncAccountOnReturn(true);
+      } else if (event.newValue?.startsWith('starting:')) {
+        if (!useAppStore.getState().beginPeerLogin()) return;
+        // Allow time for account lookup, connector startup and the URL wait if the initiating tab closes.
+        remoteStart = window.setTimeout(reconcile, 30_000);
+      } else {
+        reconcile();
+      }
     };
     window.addEventListener('focus', onFocusOrVisible);
     if (!hosted) window.addEventListener('storage', onStorage);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const stopVisibility = subscribePageVisibility(onFocusOrVisible);
     return () => {
       window.clearTimeout(scheduled);
+      window.clearTimeout(remoteStart);
+      remoteStart = undefined;
       window.removeEventListener('focus', onFocusOrVisible);
       window.removeEventListener('storage', onStorage);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      stopVisibility();
     };
   }, [hosted, syncAccountOnReturn]);
 
@@ -477,7 +498,7 @@ export function RootLayout() {
                 </span>
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-6)' }}>
-                <Button
+                <LoginButton
                   type="button"
                   variant="primary"
                   size="sm"
@@ -492,7 +513,7 @@ export function RootLayout() {
                   }
                 >
                   <span>{locale === 'zh-CN' ? '重新登录' : 'Sign in again'}</span>
-                </Button>
+                </LoginButton>
                 <Button
                   type="button"
                   variant="ghost"
@@ -517,17 +538,20 @@ export function RootLayout() {
             resetKey={location.pathname}
             onGoHome={() => void navigate('/')}
           >
-            <Outlet />
+            <Outlet context={setShowDraftNotice} />
           </LazyBoundary>
         </BillingProvider>
       </ProjectActionsProvider>
 
       <LazyStyle id="desktop-focus" css={focusStyles} />
       <LazyModalHost />
+      {!mountedBuild && !hosted && migration && (
+        <Suspense fallback={null}><LibraryMigrationDialog initial={migration} /></Suspense>
+      )}
       {confirmation && (
         <ConfirmDialog
-          open disablePointerDismissal title={t.app.confirm} description={<span className="otv-confirm-message">{confirmation.message}</span>}
-          confirmLabel={t.app.confirm} cancelLabel={t.app.cancel} closeLabel={t.app.close}
+          open disablePointerDismissal title={confirmation.labels?.title ?? t.app.confirm} description={<span className="otv-confirm-message">{confirmation.message}</span>}
+          confirmLabel={confirmation.labels?.confirmLabel ?? t.app.confirm} cancelLabel={confirmation.labels?.cancelLabel ?? t.app.cancel} closeLabel={t.app.close}
           confirmVariant="primary" testId="app-confirmation" finalFocusRef={{ current: confirmation.trigger }}
           onConfirm={() => confirmation.finish(true)} onCancel={() => confirmation.finish(false)}
         />

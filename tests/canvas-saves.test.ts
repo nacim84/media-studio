@@ -1,8 +1,9 @@
-import { createTestViteModuleLoader } from './helpers/vite-loader.ts';
+import { loadCanvasStore } from './helpers/canvas-store.ts';
 import assert from 'node:assert/strict';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { CanvasDocument } from '../shared/types.ts';
+import { getDirectorBranches } from '../shared/canvas-graph.ts';
 import { createCanvasSaves } from '../web/src/store/canvasSaves.ts';
 
 test('failed saves retain the document through bounded backoff and manual retry', async t => {
@@ -109,26 +110,50 @@ test('cancel keeps edits protected on navigation and unload until explicit disca
   assert.equal(unload(), false);
 });
 
-async function loadCanvasStore(t: TestContext) {
-  // Load the real store with the same aliases as the renderer. No HTTP listener,
-  // account, provider or workflow is needed for these mutation boundaries.
-  const server = await createTestViteModuleLoader(t);
-  let session: { dispose: () => Promise<void> } | undefined;
-  t.after(async () => {
-    await session?.dispose();
-    Reflect.deleteProperty(globalThis, 'document');
-    Reflect.deleteProperty(globalThis, 'window');
-  });
-  Object.assign(globalThis, {
-    document: { documentElement: { setAttribute() {}, style: {} } },
-    window: { confirm: () => true, matchMedia: () => ({ matches: false }), setTimeout() {}, clearTimeout() {} },
-  });
-  const { useAppStore, initializeStore } = await server.ssrLoadModule('/src/store/useAppStore.ts');
-  session = initializeStore({ get: () => null, set() {} });
-  const { api, ApiError } = await server.ssrLoadModule('/src/api/client.ts');
-  const { canvasSaves } = await server.ssrLoadModule('/src/store/canvasSaves.ts');
-  return { useAppStore, api, canvasSaves, ApiError, server };
-}
+test('pasted shots bind only to nodes from the same paste, including after save', async t => {
+  const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+  const shot = {
+    id: 'shot', index: 1, title: 'Opening', scene: '', visualPrompt: '', durationSec: 3,
+    dialogue: 'Hello', imageNodeId: 'image', videoNodeId: 'video', audioNodeId: 'audio',
+  };
+  const ids = ['director', 'image', 'video', 'audio', 'editor'];
+  const nodes = ids.map(id => ({
+    id, type: id, position: { x: 0, y: 0 },
+    data: { label: id, nodeType: id, status: 'idle', scriptShots: id === 'director' ? [shot] : undefined },
+  }));
+  const edges = [
+    ['director', 'image'], ['image', 'video'], ['director', 'audio'], ['video', 'editor'], ['audio', 'editor'],
+  ].map(([source, target]) => ({ id: source + target, source, target }));
+  const doc = { projectId: 'p', id: 'a', nodes, edges };
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': doc } });
+  const writes: CanvasDocument[] = [];
+  api.saveCanvas = async (_project: string, canvas: CanvasDocument) => {
+    writes.push(canvas);
+    return canvas;
+  };
+  const { duplicateSelectedNodes, pasteClipboardNodes } = useAppStore.getState();
+  const first = duplicateSelectedNodes(ids);
+  const second = pasteClipboardNodes();
+  await canvasSaves.flushAll();
+  const saved = writes.at(-1)!;
+  assert.deepEqual(saved.nodes[0].data.scriptShots, [shot]);
+  const branches = getDirectorBranches(saved.nodes, saved.edges)!;
+  for (const [director, image, video, audio, editor] of [first, second]) {
+    const copy = saved.nodes.find(n => n.id === director.id)!;
+    assert.deepEqual(copy.data.scriptShots, [{
+      ...shot, imageNodeId: image.id, videoNodeId: video.id, audioNodeId: audio.id,
+    }]);
+    for (const node of [image, video, audio, editor]) assert.ok(branches.current.has(node.id), node.id);
+  }
+  assert.equal(branches.other.size, 0);
+  const [director, image] = duplicateSelectedNodes(['director', 'image']);
+  const partial = director.data.scriptShots[0];
+  assert.equal(partial.imageNodeId, image.id);
+  assert.equal(partial.videoNodeId, undefined);
+  assert.equal(partial.audioNodeId, undefined);
+  const [detached] = duplicateSelectedNodes(['director', 'audio']);
+  assert.equal(detached.data.scriptShots[0].visualBindingDetached, true);
+});
 
 test('OPEND-7279: deleting selected edges saves one undoable edit and keeps unrelated edges', async context => {
   const { useAppStore, api, canvasSaves } = await loadCanvasStore(context);
@@ -885,3 +910,50 @@ test('the local startup scope never authorizes restoring before or across accoun
     assert.equal(state.getActiveCanvas(), current);
   }
 });
+
+for (const outputText of ['', 'previous take']) {
+  test('cancelled text run accepts delayed terminal revision before first retry: ' + (outputText || 'fresh'), async t => {
+    const { useAppStore: store, api, server, ApiError, canvasSaves } = await loadCanvasStore(t);
+    const { JobCancelledError } = await server.ssrLoadModule('/src/api/client.ts');
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00.000Z') });
+    const data = { label: 'Text', nodeType: 'text', prompt: 'Write', model: 'local-agent/dsh',
+      providerId: 'local-agent', status: outputText ? 'completed' : 'idle', outputText };
+    const node = { id: 'n', type: 'text', position: { x: 0, y: 0 }, data };
+    const doc = { projectId: 'p', id: 'a', name: 'Scene', revision: 'initial',
+      updatedAt: '2026-01-01T00:00:00.000Z', nodes: [node], edges: [] };
+    const terminal = { ...doc, revision: 'cancelled', updatedAt: '2026-01-01T00:00:02.000Z',
+      nodes: [{ ...node, data: { ...data, lastJobId: 'j', lastDurationMs: 900 } }] };
+    const calls: string[] = [];
+    const toasts: string[] = [];
+    store.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': doc },
+      localAgents: [{ id: 'dsh', installed: true }], locale: 'en-US',
+      pushToast: (msg: string) => toasts.push(msg), refreshCanvasMediaHealth: async () => {},
+      refreshProjects: async () => {}, refreshProjectAssets: async () => {} });
+    const state = store.getState();
+    api.getCanvas = async () => terminal;
+    api.saveCanvas = async (_: string, canvas: CanvasDocument) => {
+      calls.push('PUT ' + canvas.revision);
+      if (canvas.revision === 'running') throw new ApiError('Conflict', 409);
+      return { ...canvas, revision: canvas.revision + '-ack' };
+    };
+    api.runNode = async (...args: unknown[]) => {
+      calls.push('run ' + args[4]);
+      if (args[4] === 'initial-ack') {
+        state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: {
+          ...doc, revision: 'running', updatedAt: '2026-01-01T00:00:01.000Z',
+          nodes: [{ ...node, data: { ...data, status: 'running', lastJobId: 'j' } }],
+        } } });
+        t.mock.timers.tick(3000);
+        throw new JobCancelledError();
+      }
+      return {};
+    };
+    await state.runNode('n');
+    // Polling can observe cancellation after disk commit but before SSE delivery.
+    state.handleAppEvent({ type: 'node:updated', projectId: 'p', canvasId: 'a', nodeId: 'n', payload: { node: terminal.nodes[0] } });
+    state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: terminal } });
+    await state.runNode('n');
+    assert.deepEqual(calls, ['PUT initial', 'run initial-ack', 'PUT cancelled', 'run cancelled-ack'], toasts.join('\n'));
+    assert.equal(canvasSaves.hasUnsavedChanges(), false);
+  });
+}

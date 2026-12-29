@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID } from '../shared/local-agent-models.ts';
 import { selectMediaModel } from '../shared/model-capabilities.ts';
 import type { CanvasNode } from '../shared/types.ts';
+import { runCommand } from '../server/child-processes.ts';
 import { probeMedia, resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { toAssetRef } from '../server/projects/asset-paths.ts';
 import { ProjectStore } from '../server/projects/store.ts';
@@ -71,7 +72,10 @@ test('Codex Video is an explicit catalog model and saves a silent MP4 through th
 
   const store = new ProjectStore(path.join(root, 'projects'));
   const { project, canvas } = await store.createProject({ name: 'Codex Video local test' });
-  const asset = await store.saveAssetBuffer(project.id, { filename: 'source.png', buffer: png, kind: 'image', role: 'first_frame' });
+  const source = path.join(root, 'source.jpeg');
+  await runCommand(binaries.ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=64x64',
+    '-frames:v', '1', '-update', '1', source]);
+  const asset = await store.saveAssetBuffer(project.id, { filename: 'source.jpeg', buffer: await readFile(source), kind: 'image', role: 'first_frame' });
   const node: CanvasNode = {
     id: 'edit', type: 'video', position: { x: 250, y: 180 },
     data: { nodeType: 'video', status: 'idle', label: 'Edit', model: request.model, providerId: request.providerId,

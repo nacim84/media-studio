@@ -136,6 +136,13 @@ test('agent export fails if the stitched asset could not be registered', async t
 
 test('a custom local video provider ID still resolves to local billing and free generation', async t => {
   const { trace, result } = fixture(t, 'video');
+  const runtime = t.mock.property(process, 'env');
+  runtime.env = { ...runtime.env, OPENTV_LOCAL_H3_WORKFLOW: '' };
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push(init.method + ' ' + new URL(url).pathname);
+    return Response.json({ MiniMaxH3Loader: {}, MiniMaxH3Sampler: {}, SaveVideo: {} });
+  });
   const service = new ProviderService();
   t.mock.method(service, 'resolveModel', async () => ({
     provider: { id: 'studio', kind: 'local-video', enabled: true, name: 'Studio' },
@@ -144,6 +151,7 @@ test('a custom local video provider ID still resolves to local billing and free 
   await assert.rejects(trace.run(() => service.generateVideo({
     prompt: 'frame', beforeDispatch: async () => { throw new Error('stop before local execution'); },
   })), /stop before local execution/);
+  assert.deepEqual(calls, ['GET /object_info']);
   trace.finish({ outcome: 'success', estimatedCostUsd: 0 });
   assert.equal(result().billing_route, 'local');
   assert.equal(result().model_provider, 'local-minimax-h3');
@@ -384,4 +392,36 @@ test('generation and export starts sample bursts separately without dropping ter
   start();
   tracker.startExport({ exportKind: 'project_zip' });
   assert.deepEqual(capture.mock.calls.slice(-2).map(c => c.arguments[0]), ['generation_started', 'export_started']);
+});
+
+for (const stage of ['build', 'render', 'save'] as const) {
+  test('Sculta failures identify ' + stage + ' without leaking diagnostics', t => {
+    const tracker = new OpenTvTracker({ spmA: null });
+    const capture = t.mock.method(tracker, 'capture');
+    for (const outcome of ['failure', 'success', 'cancelled'] as const) {
+      const trace = new GenerationTrace(tracker, { nodeType: 'stage3d', scultaAction: stage === 'build' ? 'build' : 'render' });
+      if (stage === 'save') trace.move('save');
+      const error = Object.assign(new Error('private stderr'), { code: stage === 'save' ? 'ENOSPC' : 'LOCAL_OUTPUT_INVALID' });
+      trace.finish({ model: 'sculta-3d', modelProvider: 'sculta', outcome, error });
+      const props = capture.mock.calls.at(-1)!.arguments[1]!;
+      assert.equal(props.failure_stage, outcome === 'failure' ? stage : undefined);
+      assert.equal(props.failure_reason, outcome === 'failure' ? stage === 'save' ? 'disk_full' : 'invalid_output' : undefined);
+      assert.doesNotMatch(JSON.stringify(props), /private/);
+    }
+  });
+}
+
+test('workflow diagnostics reject unrecognized data and omit cancelled failures', t => {
+  const tracker = new OpenTvTracker({ spmA: null });
+  const capture = t.mock.method(tracker, 'capture');
+  for (const outcome of ['failure', 'cancelled'] as const) {
+    tracker.trackWorkflowRunFinished({
+      totalNodes: 2, durationMs: 0, outcome, failedNodeType: 'private label', failedGenerationId: 'private job',
+      failureStage: 'private phase' as never, error: Object.assign(new Error('private detail'), { code: 'private code' }),
+    });
+    const props = capture.mock.calls.at(-1)!.arguments[1]!;
+    assert.equal(props.failure_stage, outcome === 'failure' ? 'workflow' : undefined);
+    assert.equal(props.failure_reason, outcome === 'failure' ? 'other' : undefined);
+    assert.doesNotMatch(JSON.stringify(props), /private/);
+  }
 });

@@ -23,7 +23,7 @@ async function fixture(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = path.join(root, '.opentv');
   const env = { HERMES_HOME: path.join(root, '.hermes'), HOME: root, USERPROFILE: root, PATH: '', OPENTV_HOME: home };
-  return { root, home, env, platform: process.platform };
+  return { root, home, env, platform: process.platform, applicationsDirs: [path.join(root, 'Applications')] };
 }
 
 test('stale configuration directories alone do not opt hosts into startup writes', async t => {
@@ -196,6 +196,7 @@ test('late state-write failure rolls back host, skills and launcher together', a
   await writeFile(configFile, original);
   const repoRoot = path.join(opts.root, 'repo');
   await mkdir(path.join(repoRoot, 'skills/test'), { recursive: true });
+  await writeFile(path.join(repoRoot, 'skills/catalog.json'), JSON.stringify({ skills: [{ id: 'test', author: { official: true } }] }));
   await writeFile(path.join(repoRoot, 'skills/test/SKILL.md'), 'example');
   const rename = fs.rename;
   const mock = t.mock.method(fs, 'rename', async (src: string, dest: string) => {
@@ -219,6 +220,7 @@ test('cleanup restores models and only installer-owned files, and prevents re-bo
   await enable(opts.root, 'codex', 'test', plan, 'test', signature, async () => true);
   const repoRoot = path.join(opts.root, 'repo');
   await mkdir(path.join(repoRoot, 'skills/sample'), { recursive: true });
+  await writeFile(path.join(repoRoot, 'skills/catalog.json'), JSON.stringify({ skills: [{ id: 'sample', author: { official: true } }] }));
   await writeFile(path.join(repoRoot, 'skills/sample/SKILL.md'), 'sample');
   const configFile = path.join(opts.root, 'codex.toml');
   await writeFile(configFile, 'model = "keep"\n');

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS } from '../../shared/local-agent-models.ts';
 import { agentInvocation } from '../agents/invocation.ts';
 import { runCommand } from '../child-processes.ts';
-import { probeMedia, videoEncoderArgs } from '../media/ffmpeg.ts';
+import { probeMedia, remakeFormats, stillImageDemuxer, videoEncoderArgs } from '../media/ffmpeg.ts';
 import { codexMediaArgs, type CodexMediaClient } from './codex-media.ts';
 import type { MediaAssetBuffer, VideoGenerationRequest } from './store.ts';
 
@@ -12,7 +12,6 @@ const astra = 'gpt-6.3-astra';
 const fps = 24;
 const maxBytes = 50 * 1024 ** 2;
 const videoFormats = 'mov,matroska,webm';
-const imageFormats = 'png_pipe,jpeg_pipe,webp_pipe';
 
 // Only these enum values can cross from the model to the renderer. No shell, paths or model-generated filter expressions.
 const edits = {
@@ -54,7 +53,7 @@ export async function renderCodexVideo(req: VideoGenerationRequest, client: Code
   }
   const prompt = req.prompt.trim();
   if (!prompt || Buffer.byteLength(prompt) > 16_384) throw new Error('Enter a video editing prompt of up to 16 KiB.');
-  const formats = image ? imageFormats : videoFormats;
+  const formats = image ? remakeFormats.image : videoFormats;
   const cwd = await mkdtemp(path.join(tmpdir(), 'opentv-codex-video-'));
   try {
     const input = Buffer.isBuffer(source) ? path.join(cwd, 'source') : source;
@@ -66,6 +65,7 @@ export async function renderCodexVideo(req: VideoGenerationRequest, client: Code
     const sourceFile = await lstat(input);
     if (!sourceFile.isFile()) throw new Error('Codex Video requires a regular media file.');
     const probe = await probeMedia(input, req.signal, formats);
+    const demuxer = image ? await stillImageDemuxer(input) : undefined;
     if (!probe.hasVideo || !probe.width || !probe.height || probe.width * probe.height > 32_000_000) {
       throw new Error('Use a PNG, JPEG or WebP image or an MP4, MOV or WebM clip of up to 32 megapixels per frame.');
     }
@@ -120,7 +120,7 @@ export async function renderCodexVideo(req: VideoGenerationRequest, client: Code
     try {
       await runCommand(client.ffmpeg, [
         '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', formats,
-        '-threads', '2', ...(start ? ['-ss', start.toFixed(3)] : []), '-i', input,
+        '-threads', '2', ...(start ? ['-ss', start.toFixed(3)] : []), ...(demuxer ? ['-f', demuxer] : []), '-i', input,
         '-filter_threads', '2', '-map', '0:v:0', '-map_metadata', '-1', '-map_chapters', '-1',
         '-an', '-sn', '-dn', '-vf', filters.join(','), '-frames:v', String(frames), '-pix_fmt', 'yuv420p',
         ...encoder, '-threads', '2', '-movflags', '+faststart', output,

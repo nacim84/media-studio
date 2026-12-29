@@ -599,7 +599,7 @@ describe('OPEND-7072 Headless Chrome E2E', () => {
       });
 
       // 1. All 8 node types open QuickConnectMenu with valid options & polished zh tooltip
-      await page.goto(`${url}/projects/${project.id}/canvas/${allNodesCanvas.id}`, {
+      await page.goto(`${url}/projects/${project.id}/canvas/${allNodesCanvas.id}?lang=zh-CN`, {
         waitUntil: 'domcontentloaded',
       });
       await page.waitForSelector('.react-flow__node[data-id="n-stage3d"]', { timeout: 10000 });
@@ -1194,6 +1194,17 @@ describe('OPEND-7072 Headless Chrome E2E', () => {
         return handle.getAttribute('data-magnetic');
       });
       assert.equal(magReset, null, 'Magnetic tracking must reset on pointer leave');
+
+      // React sets onMouseLeave's relatedTarget to window when the pointer exits the viewport.
+      const audioNode = '.react-flow__node[data-id="n-empty-audio"]';
+      for (const side of ['left', 'right']) {
+        const port = `${audioNode} .otv-handle-${side}`;
+        const isMagnetic = () => page.$eval(port, (el) => el.hasAttribute('data-magnetic'));
+        await page.hover(`${audioNode} .otv-handle-zone-${side}`);
+        assert.ok(await isMagnetic(), `${side} handle must be tracking before leaving the window`);
+        await page.mouse.move(-1, -1);
+        assert.equal(await isMagnetic(), false, `${side} handle must reset on window exit`);
+      }
 
       // Drag from empty audio node to blank canvas -> universal menu has disabled items + enabled 视频 -> creates flowing edge & immediate ref chip
       await page.mouse.move(audioZoneGeom.handleX, audioZoneGeom.handleY);
