@@ -29,14 +29,14 @@ const codexVideo: ModelDescriptor = {
 const astraImage: ModelDescriptor = {
   ...codexImage, id: ASTRA_IMAGE_MODEL_ID, providerId: ASTRA_IMAGE_PROVIDER_ID,
   name: 'Codex / Astra Blender Image', displayName: 'Codex / Astra Blender Image',
-  capabilities: { resolutions: ['360p'], defaultResolution: '360p', aspectRatios: ['16:9'], defaultAspectRatio: '16:9' },
+  capabilities: { resolutions: ['360p', '720p'], defaultResolution: '360p', aspectRatios: ['16:9', '9:16', '1:1'], defaultAspectRatio: '16:9' },
 };
 const astraScene: ModelDescriptor = {
   ...codexVideo, id: ASTRA_SCENE_MODEL_ID, providerId: ASTRA_SCENE_PROVIDER_ID,
   name: 'Codex / Astra Blender Scene', displayName: 'Codex / Astra Blender Scene',
   categories: ['text-to-video', 'image-to-video'], supportedModes: ['text-to-video', 'image-to-video'],
   description: 'Text to animated 3D scene, rendered on an isolated Blender worker.', estimatedSeconds: 600,
-  capabilities: { resolutions: ['360p'], defaultResolution: '360p', durations: [5], defaultDuration: 5, aspectRatios: ['16:9'], defaultAspectRatio: '16:9' },
+  capabilities: { ...astraImage.capabilities, durations: [3, 4, 5, 6, 7, 8, 9, 10], defaultDuration: 5 },
 };
 
 for (const [type, model, chained, reuse] of [
@@ -141,10 +141,16 @@ for (const [type, model, chained, reuse] of [
   assert.equal(saved.data.model, model.id);
   assert.equal(saved.data.providerId, model.providerId);
   if (model.capabilities) assert.equal(saved.data.resolution, model.capabilities.defaultResolution);
-  if (model.id === ASTRA_IMAGE_MODEL_ID) assert.equal(saved.data.aspectRatio, '16:9');
+  if (model.id === ASTRA_IMAGE_MODEL_ID || model.id === ASTRA_SCENE_MODEL_ID) {
+    assert.equal(saved.data.aspectRatio, '16:9');
+    await page.click('[data-testid="dock-params-btn"]');
+    const panel = '[data-testid="dock-params-popover"]';
+    await page.waitForSelector(panel, { visible: true });
+    const labels = await page.$$eval(`${panel} button`, buttons => buttons.map(button => button.textContent?.trim()));
+    for (const label of ['9:16', '1:1', '360P', '720P', ...(type === 'video' ? ['3s', '10s'] : [])]) assert.ok(labels.includes(label), label);
+  }
   if (model.id === ASTRA_SCENE_MODEL_ID) {
     assert.equal(saved.data.mode, reuse ? 'image-to-video' : 'text-to-video');
-    assert.equal(saved.data.aspectRatio, '16:9');
     assert.equal(saved.data.durationSec, 5);
     assert.equal(saved.data.inputAssets?.length ?? 0, reuse ? 1 : 0);
     assert.ok(!saved.data.generateAudio);

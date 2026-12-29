@@ -133,11 +133,12 @@ npm run mcp:check
 
 ### 3. 内置生产 Skill
 
-位于 [`skills/`](skills/)，同时暴露为 5 个 MCP Resources（含实时画布状态 `opentv://project/current/canvas`）：
+位于 [`skills/`](skills/)，同时暴露为 6 个 MCP Resources（另提供实时画布状态 `opentv://project/current/canvas`）：
 - **`opentv-director`**（`opentv://skills/director`）：无限画布 DAG 编排、角色锁与多版本管理。
 - **`opentv-short-drama`**（`opentv://skills/short-drama`）：9:16 竖屏短剧黄金三秒节奏与 1/10 成本模型路由。
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — 按场景拆解故事，指导剧本改编和分镜拍摄。
 - **`opentv-comic-drama`**（`opentv://skills/comic-drama`）：小说拆镜、漫剧三视图风格锁定与动态合成。
+- **`opentv-astra-studio`**（`opentv://skills/astra-studio`）：审核 Astra 预览图，用 Blender 为已确认的镜头制作动画，再混合旁白和音效。
 - **`opentv-3d-sculta`**（`opentv://skills/sculta-3d`）：零 GPU 纯 Rust **Sculta** 3D 白模分镜与多视角渲染工作流。
 
 ### 4. 源码启动 Web Studio（浏览器模式）

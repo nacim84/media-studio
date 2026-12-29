@@ -5,15 +5,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID, ASTRA_SCENE_MODEL_ID as model, ASTRA_SCENE_PROVIDER_ID as providerId } from '../shared/local-agent-models.ts';
-import { selectMediaModel } from '../shared/model-capabilities.ts';
+import { resolveEffectiveNodeSpecs } from '../shared/canvas-node-specs.ts';
+import { reconcileNodeParamsForModel, selectMediaModel } from '../shared/model-capabilities.ts';
 import { validateResolvedNodeInputs } from '../shared/node-validation.ts';
 import type { CanvasNode } from '../shared/types.ts';
 import { runCommand } from '../server/child-processes.ts';
 import { probeMedia, resolveMediaBinaries, videoEncoderArgs } from '../server/media/ffmpeg.ts';
-import { ProjectStore } from '../server/projects/store.ts';
+import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts';
+import { SkillStore } from '../server/skills/store.ts';
 import { renderAstraScene } from '../server/providers/astra-scene.ts';
-import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
-import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { defaultModelChoices } from '../web/src/platform/models.ts';
 
 const prompt = 'A coral cone slowly sways in soft garden light';
@@ -29,7 +29,7 @@ const fixture = new URL('../renderer/astra-scene/fixture.json', import.meta.url)
 const media = await resolveMediaBinaries();
 const skip = process.platform === 'win32' || !media.ffmpeg || !media.ffprobe;
 
-test('Astra scene preflight rejects media, audio and non-pilot specs', () => {
+test('Astra scene preflight accepts supported render settings and rejects extra media and invalid specs', () => {
   const input = { node, combinedPrompt: prompt, directImageCount: 0, directVideoCount: 0, directAudioCount: 0,
     hasDirectFirstFrame: false, hasDirectLastFrame: false };
   assert.equal(validateResolvedNodeInputs(input), null);
@@ -40,7 +40,14 @@ test('Astra scene preflight rejects media, audio and non-pilot specs', () => {
   assert.equal(validateResolvedNodeInputs({ ...frame, node: preview })?.code, 'image_astra_input');
   assert.equal(validateResolvedNodeInputs({ ...input, node: { ...preview, data: { ...preview.data, batchCount: 2 } } })?.code, 'image_astra_input');
   assert.equal(validateResolvedNodeInputs({ ...input, directVideoCount: 1 })?.code, 'video_astra_scene_input');
-  for (const data of [{ generateAudio: true }, { resolution: '720p' }, { batchCount: 2 }]) {
+  for (const aspectRatio of ['16:9', '9:16', '1:1'] as const) {
+    for (const durationSec of [3, 10]) {
+      const data = { ...node.data, resolution: '720p', aspectRatio, durationSec };
+      assert.equal(validateResolvedNodeInputs({ ...input, node: { ...node, data } }), null);
+    }
+  }
+  for (const data of [{ generateAudio: true }, { resolution: '1080p' }, { batchCount: 2 }, { aspectRatio: '4:3' as const },
+    { durationSec: 2 }, { durationSec: 4.5 }, { durationSec: 11 }]) {
     assert.equal(validateResolvedNodeInputs({ ...input, node: { ...node, data: { ...node.data, ...data } } })?.code, 'video_astra_scene_input');
   }
 });
@@ -87,8 +94,12 @@ assert.deepEqual(JSON.parse(fs.readFileSync(0, 'utf8')), { prompt: ${JSON.string
 fs.appendFileSync(process.env.HOME + '/plans', '1');
 fs.copyFileSync(${JSON.stringify(fixture.pathname)}, arg('--output-last-message'));
 `, { mode: 0o700 });
-  const service = new ProviderService(path.join(root, 'config.json'), undefined,
-    { PATH: root, HOME: root, CODEX_HOME: root, OPENTV_ASTRA_SCENE_QUEUE: queue, OPENAI_API_KEY: 'synthetic-only' });
+  const env = { PATH: root, HOME: root, USERPROFILE: root, CLAUDE_CONFIG_DIR: path.join(root, '.claude'),
+    CODEX_HOME: root, OPENTV_ASTRA_SCENE_QUEUE: queue, OPENAI_API_KEY: 'synthetic-only' };
+  const deps = createDefaultMcpDeps({ env, transport: 'stdio', configPath: path.join(root, 'config.json'),
+    projectsRoot: path.join(root, 'projects'), templatesPath: path.join(root, 'templates.json'),
+    skillStore: new SkillStore({ env, homeDir: path.join(root, 'studio'), sourceMode: 'repository' }) });
+  const { providers: service, projectStore: store, executor } = deps;
   for (const id of ['opendesign-account', 'atlascloud']) await service.upsertProvider({ id, enabled: false });
   assert.equal((await service.listModels({ providerId, modality: 'video' }))[0]?.available, false);
   await assert.rejects(() => service.generateVideo(request), /isolated Astra Blender render worker/);
@@ -117,13 +128,14 @@ fs.copyFileSync(${JSON.stringify(fixture.pathname)}, arg('--output-last-message'
   assert.deepEqual(defaultModelChoices(images).image, []);
   await assert.rejects(service.generateImage({ providerId: ASTRA_IMAGE_PROVIDER_ID, prompt }), /No fallback/);
   await assert.rejects(service.generateImage({ model: ASTRA_IMAGE_MODEL_ID, prompt, referenceImages: [fixturePng] }), /text-to-image only/);
-  const store = new ProjectStore(path.join(root, 'projects'));
+  const listed = await callOpenTvMcpTool('opentv_list_models', { ...imageQuery, query: ASTRA_IMAGE_MODEL_ID }, deps);
+  assert.equal(listed.structuredContent?.availableCount, 1, listed.content[0].text);
   const { project, canvas } = await store.createProject({ name: 'Isolated scene test', aspectRatio: '9:16' });
   await store.updateCanvas(project.id, canvas.id, { nodes: [node, preview, animate], edges: [
     { id: 'preview-frame', source: preview.id, target: animate.id, targetHandle: 'first_frame' },
   ] });
-  const executor = new WorkflowExecutor(store, createWorkflowProviderAdapter(service));
-  async function fakeWorker(still = false) {
+  async function fakeWorker(still = false, render?: { version: number; duration: number; resolution: string; aspectRatio: string },
+    output = still ? fixturePng : fixtureVideo) {
     for (let attempt = 0; attempt < 100; attempt++) {
       await delay(50, undefined, { signal: abort.signal });
       const entries = await readdir(queue, { withFileTypes: true });
@@ -131,8 +143,8 @@ fs.copyFileSync(${JSON.stringify(fixture.pathname)}, arg('--output-last-message'
       if (!entry || !(await readdir(path.join(queue, entry.name))).includes('request.json')) continue;
       const job = path.join(queue, entry.name);
       assert.deepEqual(JSON.parse(await readFile(path.join(job, 'request.json'), 'utf8')),
-        { scene: JSON.parse(await readFile(fixture, 'utf8')), ...(still && { output: 'png' }) });
-      await writeFile(path.join(job, 'output.part'), still ? fixturePng : fixtureVideo);
+        { scene: JSON.parse(await readFile(fixture, 'utf8')), ...(still && { output: 'png' }), ...(render && { render }) });
+      await writeFile(path.join(job, 'output.part'), output);
       await rename(path.join(job, 'output.part'), path.join(job, still ? 'output.png' : 'output.mp4'));
       return;
     }
@@ -144,18 +156,58 @@ fs.copyFileSync(${JSON.stringify(fixture.pathname)}, arg('--output-last-message'
   assert.ok(saved?.relativePath);
   const video = await probeMedia(await store.resolveAssetAbsolutePath(project.id, saved.relativePath));
   assert.deepEqual([video.videoCodec, video.hasAudio, video.width, video.height, video.durationSec], ['h264', false, 640, 360, 5]);
-  const [image] = await Promise.all([executor.runNode(project.id, canvas.id, preview.id), fakeWorker(true)]);
-  assert.equal(image.job.status, 'completed', image.job.error);
+  const [previewResult] = await Promise.all([executor.runNode(project.id, canvas.id, preview.id), fakeWorker(true)]);
+  assert.equal(previewResult.job.status, 'completed', previewResult.job.error);
   const asset = (await store.getCanvas(project.id, canvas.id)).nodes.find(n => n.id === preview.id)?.data.outputAssets?.[0];
   assert.ok(asset?.relativePath && asset.mimeType === 'image/png');
   const png = await readFile(await store.resolveAssetAbsolutePath(project.id, asset.relativePath));
   assert.equal(png.includes(prompt), false);
-  const [clip] = await Promise.all([executor.runNode(project.id, canvas.id, animate.id), fakeWorker()]);
-  assert.equal(clip.job.status, 'completed', clip.job.error);
+  const run = { projectId: project.id, canvasId: canvas.id, nodeId: animate.id, requiredProviderId: providerId };
+  const stale = await callOpenTvMcpTool('opentv_run_node', { ...run, expectedRevision: '0'.repeat(64) }, deps);
+  assert.equal(stale.isError, true);
+  const current = await store.getCanvas(project.id, canvas.id);
+  const [clip] = await Promise.all([callOpenTvMcpTool('opentv_run_node', {
+    ...run, expectedRevision: current.revision, idempotencyKey: 'approved-shot-02',
+  }, deps), fakeWorker()]);
+  assert.ok(!clip.isError, clip.content[0].text);
+  const actual = await store.getCanvas(project.id, canvas.id);
+  assert.equal(actual.nodes.find(n => n.id === animate.id)?.data.status, 'completed');
+  for (const id of [node.id, preview.id]) {
+    assert.deepEqual(actual.nodes.find(n => n.id === id)?.data.takeHistory, current.nodes.find(n => n.id === id)?.data.takeHistory);
+  }
   const replay = { ...request, mode: 'image-to-video', prompt: '' };
   await assert.rejects(service.generateVideo({ ...replay, image: fixturePng }), /original, unedited/);
   png[48] ^= 1;
   await assert.rejects(service.generateVideo({ ...replay, image: png }));
-  assert.equal(await readFile(path.join(root, 'plans'), 'utf8'), '11', 'Only text-to-video and text-to-image may call Astra');
+  await assert.rejects(service.generateVideo({ ...request, resolution: '720p' }), /Update the Astra Blender worker/);
+  assert.equal(await readFile(path.join(root, 'plans'), 'utf8'), '11', 'Legacy workers must reject HD before planning');
+
+  const vertical = path.join(root, 'vertical.mp4');
+  await runCommand(media.ffmpeg!, ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=720x1280:r=24:d=3',
+    '-an', ...await videoEncoderArgs(media.ffmpeg!, 720, 1280, 24), '-threads', '2', '-pix_fmt', 'yuv420p', vertical], { timeout: 10_000 });
+  const { stdout: portrait } = await runCommand(media.ffmpeg!, ['-nostdin', '-v', 'error', '-i', vertical, '-vf', 'scale=360:640',
+    '-frames:v', '1', '-threads', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'], { encoding: 'buffer', timeout: 5000 });
+  await writeFile(marker, '{"version":1,"preview":true,"renderVersion":2}');
+  const [v2] = await service.listModels({ providerId, modality: 'video', refresh: true });
+  assert.deepEqual(v2.capabilities?.durations, [3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(v2.capabilities?.aspectRatios, ['16:9', '9:16', '1:1']);
+  const defaults = resolveEffectiveNodeSpecs(node, { model: v2, projectAspectRatio: '9:16' });
+  assert.deepEqual([defaults.resolution, defaults.aspectRatio, defaults.durationSec], ['360p', '16:9', 5]);
+  const [v2Image] = await service.listModels(imageQuery);
+  assert.deepEqual(v2Image.capabilities?.resolutions, ['360p', '720p']);
+  assert.deepEqual(reconcileNodeParamsForModel('image', { resolution: '720p', aspectRatio: '1:1' }, v2Image), {});
+  const render = { version: 2, resolution: '360p', duration: 5, aspectRatio: '9:16' };
+  const [still] = await Promise.all([
+    service.generateImage({ model: ASTRA_IMAGE_MODEL_ID, prompt, aspectRatio: '9:16' }), fakeWorker(true, render, portrait),
+  ]);
+  const image = still.outputs[0].buffer;
+  await assert.rejects(service.generateVideo({ ...replay, image }), /same aspect ratio/);
+  const hd = { resolution: '720p', duration: 3, aspectRatio: '9:16' };
+  const mp4 = await readFile(vertical);
+  const [videoResult] = await Promise.all([
+    service.generateVideo({ ...replay, ...hd, image }), fakeWorker(false, { ...render, ...hd }, mp4),
+  ]);
+  assert.deepEqual(videoResult.outputs[0].buffer, mp4);
+  assert.equal(await readFile(path.join(root, 'plans'), 'utf8'), '111', 'Only text-to-video and text-to-image may call Astra');
   assert.deepEqual(await readdir(queue), ['worker.json']);
 });

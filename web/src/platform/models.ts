@@ -1,6 +1,6 @@
 import { videoUpscaleProtocol } from '../../../shared/video-upscale.ts';
 import { agentProviderModelId } from '../../../shared/agent-model-id.ts';
-import { isCodexMediaModel } from '../../../shared/local-agent-models.ts';
+import { isCanvasOnlyModel } from '../../../shared/local-agent-models.ts';
 import { DEFAULT_MODEL_BY_MODALITY } from '../../../shared/model-presets.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode, isModelAvailable, selectMediaModel } from '../../../shared/model-capabilities.ts';
 import type { ModelCatalog } from '@opendesignai/contracts';
@@ -69,7 +69,7 @@ function matchesDefaultModality(model: ModelDescriptor): boolean {
 }
 
 export function canBeDefault(model: ModelDescriptor) {
-  if (isCodexMediaModel(model.id)) return false;
+  if (isCanvasOnlyModel(model.id)) return false;
   return model.providerKind !== 'runway' && !videoUpscaleProtocol(model.id);
 }
 

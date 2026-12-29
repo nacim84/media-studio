@@ -115,7 +115,8 @@ import type {
   ModelModality,
   Stage3DState,
 } from '@shared/types';
-import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, buildLocalCodingAgentModels, isCodexMediaModel } from '@shared/local-agent-models';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, LOCAL_SFX_MODEL_ID, isCodexMediaModel } from '@shared/local-agent-models';
+import { buildLocalCodingAgentModels } from '@shared/local-agent-catalog';
 import { api } from '@/api/client';
 import { modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
@@ -3251,7 +3252,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 setOpenPop(null);
               }
             }}
-            placeholder={modelId === ASTRA_IMAGE_MODEL_ID ? translations.astraScene.preview :
+            placeholder={modelId === LOCAL_SFX_MODEL_ID ? translations.localSfx.prompt : modelId === ASTRA_IMAGE_MODEL_ID ? translations.astraScene.preview :
               node.type === 'text'
                 ? isZh
                   ? '描述你想要的故事、场景或角色设定。例如：一个来自未来的机器人，在城市屋顶看日落…'
@@ -3447,7 +3448,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         <MediaRetryActions {...media} run={runChoice} cost={estimate} blocked={isRunBlocked} />
         <div className="otv-dock-footer-bar">
           <div className="otv-dock-footer-controls">
-            {/* Model Picker */}
             <div className="otv-popover-anchor">
               <Button
                 ref={triggerRefHandlers.models}
@@ -3526,9 +3526,9 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                       let crossModeToast: string | undefined;
                       if (node.type === 'audio') {
                         const normalizedModes = audioModesFor(m);
-                        const currentAudioMode = node.data.mode
-                          ? normalizeAudioMode(node.data.mode, node.data.audioTrackKind)
-                          : undefined;
+                        if (m.id === LOCAL_SFX_MODEL_ID && !m.capabilities?.durations?.includes(node.data.durationSec ?? 0))
+                          nextPatch.durationSec = m.capabilities?.defaultDuration;
+                        const currentAudioMode = node.data.mode ? normalizeAudioMode(node.data.mode, node.data.audioTrackKind) : undefined;
                         if (normalizedModes.length && (!currentAudioMode || !normalizedModes.includes(currentAudioMode))) {
                           const nextMode = normalizedModes[0];
                           nextPatch.mode = nextMode;

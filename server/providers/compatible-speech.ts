@@ -1,7 +1,9 @@
 import { NodeValidationError } from '../../shared/node-validation.ts';
-import type { ModelDescriptor } from '../../shared/types.ts';
+import { localPiper } from '../../shared/compatible-provider.ts';
+import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
+import { proxyOptions } from './compatible-proxy.ts';
 
 // Allow long, uncompressed WAV responses while bounding both memory and temporary storage.
 const MAX_SPEECH_BYTES = 64 * 1024 * 1024;
@@ -9,6 +11,25 @@ const MAX_SPEECH_BYTES = 64 * 1024 * 1024;
 export function isSpeechRequest(mode?: string, track?: string): boolean {
   return (!track || track === 'voiceover') &&
     (!mode?.trim() || /^(?:text-to-speech|tts|speech|voiceover)$/i.test(mode.trim().replaceAll('_', '-')));
+}
+
+// A saved local take must not become a cloud request if its channel is removed or rebound.
+export function assertPiperBinding(requested: string | undefined, model: ModelDescriptor, provider: ProviderConfig) {
+  const id = requested?.trim();
+  if (model.id !== localPiper.id && id !== localPiper.id && !id?.endsWith('/' + localPiper.id)) return;
+  if (model.id !== localPiper.id || model.compatible?.protocol !== 'openai-speech' ||
+      provider.kind !== 'openai-compatible') {
+    throw new NodeValidationError('Piper requires its private speech endpoint. No fallback is authorized.');
+  }
+}
+
+export function speechFormat(model: ModelDescriptor, baseUrl: string, apiKey?: string, format?: string) {
+  if (model.id !== localPiper.id) return format?.trim() || 'mp3';
+  if (baseUrl !== localPiper.baseUrl || apiKey?.trim() ||
+      (proxyOptions && !proxyOptions.noProxy?.split(/[,\s]+/).includes(new URL(baseUrl).hostname))) {
+    throw new NodeValidationError('Piper requires a direct, keyless connection to the private speech endpoint.');
+  }
+  return 'wav';
 }
 
 export function validateSpeechInput(model: ModelDescriptor, input: string): void {

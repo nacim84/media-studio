@@ -15,7 +15,7 @@ import type { SkillCatalogManifest } from '../shared/skill-catalog.ts';
 const catalog: SkillCatalogManifest = JSON.parse(await readFile(path.join(DEFAULT_SKILLS_DIR, 'catalog.json'), 'utf8'));
 const official = catalog.skills.filter(s => s.author?.official === true);
 const ids = official.map(s => s.id).sort();
-const bundled = [...ids, 'opentv-drama-adaptation'].sort();
+const bundled = [...ids, 'opentv-astra-studio', 'opentv-drama-adaptation'].sort();
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'skill-distribution-'));
@@ -23,19 +23,20 @@ async function fixture(t: TestContext) {
   return { root, home: path.join(root, '.opentv'), env: { HOME: root, USERPROFILE: root, CLAUDE_CONFIG_DIR: path.join(root, '.claude') } };
 }
 
-test('MCP installs the 17 official catalog skills plus the first-party adaptation skill', async t => {
+test('MCP installs the official catalog skills plus Astra Studio and adaptation', async t => {
   const options = await fixture(t);
-  assert.equal(bundled.length, 18);
+  assert.equal(bundled.length, 19);
   assert.ok(!bundled.includes('romance-reaction-pacing'));
   const result = await installBundledSkillsToDirectory({ ...options, host: 'codex' });
   assert.deepEqual((await readdir(result.skillsDirectory)).sort(), bundled);
   assert.deepEqual(result.installedSkills, bundled);
 });
 
-test('adaptation stays available through Codex and Cursor without expanding the Claude plugin', async () => {
+test('bundled guides ship through Codex and Cursor without expanding the Claude plugin', async () => {
   for (const host of ['codex', 'cursor', 'claude']) {
     const plugin = JSON.parse(await readFile(path.join('.' + host + '-plugin', 'plugin.json'), 'utf8'));
     assert.equal(plugin.skills.includes('./skills/opentv-drama-adaptation'), host !== 'claude');
+    assert.equal(plugin.skills.includes('./skills/opentv-astra-studio'), host !== 'claude');
     assert.ok(!plugin.skills.includes('./skills/romance-reaction-pacing'));
   }
 });

@@ -130,7 +130,8 @@ export const zh = {
   codexImage: { unavailable: '当前 OpenTV 主机无法使用 Codex Image。', textOnly: 'Codex Image 仅支持文生图。' },
   otherVideoModels: '其他模型',
   codexVideo: { unavailable: '当前 OpenTV 主机无法使用 Codex Video。', inputMode: 'Codex Video 仅支持首帧生视频和视频编辑。', silent: 'Codex Video 仅导出无声视频，请关闭生成音频。', singleInput: '使用 Codex Video 时，请仅保留一项图片或视频输入，并移除音频输入。' },
-  astraScene: { unavailable: '独立的 Blender 渲染服务不可用。', textOnly: '请使用文生图模式生成 Astra Blender 预览图。', inputMode: '请选择文生视频，或使用 Astra Blender PNG 作为首帧。', silent: '请为 Astra / Blender 关闭音频生成。', preview: '描述场景和运动。PNG 将保留用于制作动画的三维场景数据。', savedMotion: '请使用 Astra Blender Image 生成的原始 PNG。Blender 将渲染已保存的运动，无需再次调用 Astra。', removeMedia: '请仅保留一张原始 Astra Blender PNG 作为首帧，或移除所有媒体后使用文字生成。' },
+  localSfx: { prompt: '请输入一种音效：呼啸、撞击或点击。', unavailable: '请在音效模式下选择 Local SFX。' },
+  astraScene: { unavailable: '独立的 Blender 渲染服务不可用。', textOnly: '请使用文生图模式生成 Astra Blender 预览图。', inputMode: '请选择文生视频，或使用 Astra Blender PNG 作为首帧。', silent: '请为 Astra / Blender 关闭音频生成。', preview: '描述场景以及主体或相机的运动。PNG 将保留三维场景数据。', savedMotion: '请保持 Astra Blender 原始 PNG 的宽高比（如 9:16）。更改时长或分辨率无需再次调用 Astra。', removeMedia: '请仅保留一张原始 Astra Blender PNG 作为首帧，或移除所有媒体后使用文字生成。' },
   exportTask: zhExportTask, editorSave: zhEditorSave, stageActors: zhStageActors,
   editorCaptions: { applyAll: '应用到全部字幕', burnHint: '合成 MP4 时将字幕烧录到画面并生成 .srt 字幕文件' },
   agentStatus: {

@@ -1,7 +1,9 @@
-import type { LocalAgentInfo, ModelDescriptor } from './types.ts';
+import type { LocalAgentInfo } from './types.ts';
 
 export const LOCAL_CODING_AGENT_PROVIDER_ID = 'local-agent';
 export const LOCAL_CODING_AGENT_MODEL_PREFIX = 'local-agent/';
+export const LOCAL_SFX_MODEL_ID = 'local:sfx';
+export const LOCAL_SFX_PROVIDER_ID = 'local-sfx';
 export const CODEX_IMAGE_MODEL_ID = 'codex:image';
 export const CODEX_IMAGE_PROVIDER_ID = 'codex-image';
 export const CODEX_VIDEO_MODEL_ID = 'codex:video';
@@ -12,10 +14,6 @@ export const ASTRA_SCENE_MODEL_ID = 'codex:astra-scene';
 export const ASTRA_SCENE_PROVIDER_ID = 'codex-astra-scene';
 export const ASTRA_SCENE_SPEC = { duration: 5, resolution: '360p', aspectRatio: '16:9', width: 640, height: 360, fps: 24 } as const;
 export const CODEX_VIDEO_MODES = ['image-to-video', 'video-to-video'] as const;
-export const CODEX_VIDEO_DIMENSIONS: Readonly<Record<string, readonly [number, number]>> = {
-  '16:9': [1280, 720], '9:16': [720, 1280], '1:1': [720, 720],
-};
-export const CODEX_VIDEO_DURATIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 export function codexMediaProvider(id: string, modality: string) {
   if (modality === 'image') {
@@ -27,6 +25,10 @@ export function codexMediaProvider(id: string, modality: string) {
     if (id === ASTRA_SCENE_MODEL_ID) return ASTRA_SCENE_PROVIDER_ID;
   }
   return undefined;
+}
+
+export function isCanvasOnlyModel(id: string) {
+  return id === LOCAL_SFX_MODEL_ID || isCodexMediaModel(id);
 }
 
 export function isCodexMediaModel(id: string) {
@@ -84,42 +86,4 @@ export function isLocalCodingAgentModel(
   providerId?: string | null,
 ): boolean {
   return Boolean(parseLocalCodingAgentId(modelId, providerId));
-}
-
-export function localAgentToModelDescriptor(agent: LocalAgentInfo): ModelDescriptor {
-  const modelId = buildLocalCodingAgentModelId(agent.id);
-  const installed = Boolean(agent.installed);
-  return {
-    id: modelId,
-    name: agent.label,
-    displayName: agent.label,
-    providerId: LOCAL_CODING_AGENT_PROVIDER_ID,
-    providerKind: 'local-agent',
-    modality: 'text',
-    categories: ['local-agent', 'coding-agent', 'text'],
-    description: agent.description || `${agent.label} local coding agent CLI`,
-    costTier: 'standard',
-    priceUsd: 0,
-    priceLabel: '$0',
-    estimatedSeconds: 12,
-    available: installed,
-    ...(!installed ? { disabledReason: 'Local CLI not installed' } : {}),
-  };
-}
-
-export function buildLocalCodingAgentModels(
-  agents: readonly LocalAgentInfo[],
-  options: { includeUnavailable?: boolean } = {},
-): ModelDescriptor[] {
-  const out: ModelDescriptor[] = [];
-  const seen = new Set<string>();
-  for (const agent of agents) {
-    if (!agent?.id || !isLocalCodingAgentIdSupportedForNodeText(agent.id, agent)) continue;
-    if (!options.includeUnavailable && !agent.installed) continue;
-    const model = localAgentToModelDescriptor(agent);
-    if (!model.id || seen.has(model.id)) continue;
-    seen.add(model.id);
-    out.push(model);
-  }
-  return out;
 }

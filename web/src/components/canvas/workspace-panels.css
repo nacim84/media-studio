@@ -1815,9 +1815,7 @@
     scrollbar-width: thin;
   }
 
-  .otv-dock-ref-slots {
-    min-width: 36px;
-  }
+  .otv-dock-ref-slots { min-width: 36px; }
 
   .otv-dock-mini-tools button > span:not(.otv-dock-count-dot),
   .otv-dock-add-ref-btn > span:not(.otv-dock-count-dot) {
@@ -1831,12 +1829,14 @@
 
 /* A side dock beside a zoomed card can be narrower than the combined labels. */
 @container prompt-dock (max-width: 300px) {
-  .otv-visual-dock .otv-dock-footer-bar {
+  .otv-visual-dock .otv-dock-footer-bar,
+  .otv-dock-audio-tabs ~ .otv-dock-footer-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--od-space-2);
   }
-  .otv-visual-dock .otv-dock-footer-actions { justify-content: flex-end; flex-wrap: wrap; }
+  .otv-visual-dock .otv-dock-footer-actions,
+  .otv-dock-audio-tabs ~ .otv-dock-footer-bar .otv-dock-footer-actions { justify-content: flex-end; flex-wrap: wrap; }
   .otv-dock-visual-strip { overflow-x: auto; scrollbar-width: none; }
   .otv-dock-footer-controls .otv-popover-anchor, .otv-dock-visual-card { flex-shrink: 0; }
 }

@@ -4,7 +4,7 @@ import type { ProviderGatewayLike } from '../workflows/executor.ts';
 import { assertVideoReferenceCount, preflightVideoReferenceCount, shouldCheckVideoReferences, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
 export type { VideoGenerationRequest } from './video-request.ts';
 import type { NodeModelValidationContext, WorkflowVideoInput } from '../workflows/execution-provider.ts';
-import { isSpeechRequest } from './compatible-speech.ts';
+import { assertPiperBinding, isSpeechRequest } from './compatible-speech.ts';
 import { configuredModelDefaults, effectiveModelDefaults, recordModelChoices } from './model-preferences.ts';
 import { currentGeneration, generationStep } from '../generation-tracking.ts';
 import { CatalogCache, catalogFresh, type ModelCatalog } from './catalog-cache.ts';
@@ -124,8 +124,9 @@ import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
 import {
   ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, CODEX_VIDEO_PROVIDER_ID, codexMediaProvider,
-  isCodexMediaModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId,
+  isCanvasOnlyModel, isCodexMediaModel, LOCAL_CODING_AGENT_PROVIDER_ID, LOCAL_SFX_MODEL_ID, LOCAL_SFX_PROVIDER_ID, parseLocalCodingAgentId,
 } from '../../shared/local-agent-models.ts';
+import { renderLocalSfx, resolveLocalSfx, sfxModel } from './local-sfx.ts';
 import type { CodexMediaClient } from './codex-media.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import {
@@ -1405,10 +1406,10 @@ export class ProviderService {
     enabledProviders: ProviderConfig[],
     opts: CatalogQuery,
     onCatalogFailure?: (retryAt: (() => number) | undefined, providerId: string) => void,
-    includeCodexMedia = false,
+    includeBuiltins = false,
   ): Promise<ModelCatalog> {
     const warnings: ModelCatalogWarning[] = [];
-    const codex = async () => includeCodexMedia && this.codexMediaEnv && (!opts.modality || opts.modality === 'image' || opts.modality === 'video')
+    const codex = async () => includeBuiltins && this.codexMediaEnv && (!opts.modality || opts.modality === 'image' || opts.modality === 'video')
       ? (await import('./codex-media.ts')).listCodexMedia(this.codexMediaEnv, opts) : [];
     const lists = await Promise.all([
       ...enabledProviders.map(async (p): Promise<ModelDescriptor[]> => {
@@ -1482,6 +1483,7 @@ export class ProviderService {
       (protocol === 'elevenlabs-music' ? music : protocol === 'elevenlabs-sfx' ? effects : combined).push(m);
     }
     if (effects.length || music.length) combined = combined.concat(effects, music);
+    if (includeBuiltins && (!opts.providerId || opts.providerId === LOCAL_SFX_PROVIDER_ID)) combined.push(sfxModel);
     if (opts.modality) combined = combined.filter(m => m.modality === opts.modality);
     if (opts.query?.trim()) {
       const q = opts.query.trim().toLowerCase();
@@ -1550,6 +1552,10 @@ export class ProviderService {
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
     const requireProvider = context?.requireProvider;
     let rawId = modelIdOrAlias?.trim() || '';
+    if (rawId === LOCAL_SFX_MODEL_ID || explicitProviderId === LOCAL_SFX_PROVIDER_ID) {
+      signal?.throwIfAborted();
+      return resolveLocalSfx(rawId, fallbackModality, explicitProviderId, context);
+    }
     if (isCodexMediaModel(rawId)) {
       return (await import('./codex-media.ts')).resolveCodexMedia(rawId, fallbackModality, explicitProviderId, context, this.codexMediaEnv, signal);
     }
@@ -2280,6 +2286,10 @@ export class ProviderService {
     const retainBinding = h3 && ('previousModel' in input ? input.previousModel?.trim() === rawModel : h3.id !== rawModel);
     const rawProviderId = input.providerId?.trim() || (retainBinding && input.previousProviderId?.trim()) || '';
     const modeLower = (input.mode ?? '').trim().toLowerCase();
+    if (rawModel === LOCAL_SFX_MODEL_ID || rawProviderId === LOCAL_SFX_PROVIDER_ID) {
+      resolveLocalSfx(rawModel, modality, rawProviderId, input);
+      return { model: rawModel, providerId: LOCAL_SFX_PROVIDER_ID };
+    }
     const codexProvider = codexMediaProvider(rawModel, modality);
     if (codexProvider) return { model: rawModel, providerId: codexProvider };
     if (usesRunway(input) || (input.nodeType === 'video' && videoUpscaleProtocol(rawModel))) return { model: rawModel, providerId: rawProviderId };
@@ -3135,10 +3145,14 @@ export class ProviderService {
     checkImagineArtPreflight(req.model, req.requiredProviderId ?? req.providerId, 'audio');
     const { model, provider } = await this.resolveModel(req.model, 'audio', req.requiredProviderId ?? req.providerId, req.signal, {
       requireProvider: req.requiredProviderId !== undefined,
-      mode: req.mode,
-      audioTrackKind: req.audioTrackKind,
+      mode: req.mode, audioTrackKind: req.audioTrackKind,
     });
+    assertPiperBinding(req.model, model, provider);
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+    if (model === sfxModel) {
+      const outputs = await saveOutputIfRequested([await renderLocalSfx(req)], req.saveToPath);
+      return { modelId: model.id, providerId: provider.id, estimatedCostUsd: 0, outputs };
+    }
     checkProviderSupport(provider, 'audio', model.id);
     if (provider.kind === 'fal' || provider.kind === 'wavespeed') {
       if (req.voice?.trim() || model.capabilities?.voiceRequired) {
@@ -3389,8 +3403,8 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         const context: ResolveModelContext = contexts?.get(id) ?? { mode: data.mode, audioTrackKind: data.audioTrackKind };
         const audioMode = type === 'audio' && canonicalizeAudioRequest(context.mode, context.audioTrackKind);
         const rawModel = data.model?.trim() || '';
-        if (isCodexMediaModel(rawModel)) {
-          const key = JSON.stringify([rawModel, modality, data.providerId, context.requireProvider,
+        if (isCanvasOnlyModel(rawModel)) {
+          const key = JSON.stringify([rawModel, modality, data.providerId, context.requireProvider, context.audioTrackKind,
             context.mode, context.hasFirstFrame, context.hasReferenceImages, Boolean(context.consistencyImagePaths?.length)]);
           if (!checked.has(key)) {
             await service.resolveModel(rawModel, modality, data.providerId, signal, context);
@@ -3721,27 +3735,13 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       };
     },
 
-    async generateAudio(input: {
-      beforeDispatch?: () => Promise<void>;
-      requiredProviderId?: string;
-      model?: string;
-      providerId?: string;
-      prompt?: string;
-      text?: string;
-      voiceId?: string;
-      mode?: string;
-      audioTrackKind?: 'voiceover' | 'bgm' | 'sfx';
-      durationSec?: number;
-      idempotencyKey?: string;
-      signal?: AbortSignal;
-    }) {
-      const promptText = (input.text || input.prompt || '').trim();
+    async generateAudio(input: Parameters<ProviderGatewayLike['generateAudio']>[0]) {
       const res = await service.generateAudio({
         beforeDispatch: input.beforeDispatch,
         requiredProviderId: input.requiredProviderId,
         model: input.model,
         providerId: input.providerId,
-        prompt: promptText,
+        prompt: (input.text || input.prompt || '').trim(),
         voice: input.voiceId,
         mode: input.mode,
         audioTrackKind: input.audioTrackKind,

@@ -16,11 +16,11 @@ import { startTurnBridge, studioTurnEndpoint } from './turn-bridge.ts';
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..');
 
-async function main(): Promise<void> {
+async function main(env: NodeJS.ProcessEnv): Promise<void> {
   if (isLegacyMacHelper(process.execPath)) {
     process.stderr.write('[opentv-mcp] Legacy Helper in use. Sync local integrations.\n');
   }
-  const { OPENTV_MCP_URL, OPENTV_MCP_TOKEN, OPENTV_HOST, OPENTV_SERVER_URL } = process.env;
+  const { OPENTV_MCP_URL, OPENTV_MCP_TOKEN, OPENTV_HOST, OPENTV_SERVER_URL } = env;
   const endpoint = studioTurnEndpoint(OPENTV_MCP_URL);
   if (endpoint) return startTurnBridge(endpoint, { token: OPENTV_MCP_TOKEN });
 
@@ -43,7 +43,7 @@ async function main(): Promise<void> {
     sdkName: 'tracert-mcp-stdio',
     getUserId: getCachedAccountUserId,
   });
-  const deps = createDefaultMcpDeps({ transport: 'stdio', tracker });
+  const deps = createDefaultMcpDeps({ transport: 'stdio', tracker, env });
   const server = createOpenTvMcpServer(deps, async () => {
     if (await requiresDesktop(configPath).catch(() => true)) throw new Error(desktopRequired);
   });
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   await server.connect(transport);
 }
 
-main().catch((error) => {
+main(process.env).catch((error) => {
   const message = error instanceof Error ? error.stack || error.message : String(error);
   process.stderr.write(`[opentv-mcp] fatal error: ${message}\n`);
   process.exit(1);

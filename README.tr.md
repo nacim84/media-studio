@@ -129,11 +129,12 @@ OpenTV MCP araçlarını ve opentv://skills/short-drama kaynağını kullanarak 
 
 ### 3. Yerleşik Prodüksiyon Skill’leri
 
-[`skills/`](skills/) klasöründedir ve 5 MCP kaynağı olarak sunulur (ayrıca canlı tuval durumu: `opentv://project/current/canvas`):
+[`skills/`](skills/) klasöründedir ve 6 MCP kaynağı olarak sunulur (ayrıca canlı tuval durumu: `opentv://project/current/canvas`):
 - **`opentv-director`** (`opentv://skills/director`): Sonsuz tuvaldeki DAG’leri, öğe (karakter, mekan, aksesuar) kilitlerini ve birden çok denemeyi (take) yönetir.
 - **`opentv-short-drama`** (`opentv://skills/short-drama`): `9:16` dikey videoda izleyiciyi ilk saniyelerde yakalayacak tempoyu kurar, işleri 1/10 maliyetli modellere yönlendirir.
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`): Bir kısa dizi için sahne dökümü, senaryo yazımı ve yönetmenlik adımlarını izler.
 - **`opentv-comic-drama`** (`opentv://skills/comic-drama`): Romanı storyboard panellerine dönüştürür, karakter sayfalarını hazırlar ve panelleri canlandırır.
+- **`opentv-astra-studio`** (`opentv://skills/astra-studio`): Astra önizlemelerini inceleyin, onaylanan planları Blender’da canlandırın ve anlatımla ses efektlerini miksleyin.
 - **`opentv-3d-sculta`** (`opentv://skills/sculta-3d`): GPU gerektirmeyen, tamamen Rust ile yazılmış **Sculta** ile sahneyi kaba 3D modellerle (white-box) kurar, anahtar karelere ve videoya bağlar.
 
 ### 4. Web Studio’yu Kaynak Koddan Çalıştırın (Tarayıcı Modu)

@@ -32,6 +32,7 @@ interface PiTurn {
   session: AgentSession;
   assistantMsg: AgentMessage;
   prompt: string;
+  astraStudio: boolean;
   prior: AgentMessage[];
   callbacks: ProviderAdapterCallbacks;
   extraTools: OpenTvAgentTool[];
@@ -305,7 +306,8 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;
   const prompt = [turn.systemPrompt,
     'Use the registered opentv_ tool names. Local imports use project assetRelativePath only.',
-    await director.read(deps), turn.language.instruction].filter(Boolean).join('\n\n');
+    turn.astraStudio ? 'Follow the mounted Astra Studio guide. Pause for preview approval and never substitute providers.' : await director.read(deps),
+    turn.language.instruction].filter(Boolean).join('\n\n');
   let updateError: Error | undefined;
   let updates = Promise.resolve();
   const { session: pi } = await createAgentSession({

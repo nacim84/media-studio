@@ -133,11 +133,12 @@ Gunakan OpenTV MCP tools dan opentv://skills/short-drama untuk membuat drama pen
 
 ### 3. Production Skills Bawaan
 
-Berada di [`skills/`](skills/) dan diekspos sebagai 5 MCP Resources (ditambah status kanvas langsung `opentv://project/current/canvas`):
+Berada di [`skills/`](skills/) dan diekspos sebagai 6 MCP Resources (ditambah status kanvas langsung `opentv://project/current/canvas`):
 - **`opentv-director`** (`opentv://skills/director`): DAG kanvas tak terbatas, penguncian entitas, dan kontrol multi-take.
 - **`opentv-short-drama`** (`opentv://skills/short-drama`): Ritme hook vertikal `9:16` dan pemilihan rute model berbiaya 1/10.
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — Ikuti langkah bedah adegan, penulisan skenario, dan penyutradaraan untuk drama pendek.
 - **`opentv-comic-drama`** (`opentv://skills/comic-drama`): Panel storyboard dari novel, lembar karakter, dan sintesis animasi.
+- **`opentv-astra-studio`** (`opentv://skills/astra-studio`): Tinjau pratinjau Astra, animasikan adegan yang disetujui di Blender, lalu padukan narasi dan efek suara.
 - **`opentv-3d-sculta`** (`opentv://skills/sculta-3d`): Blocking white-box 3D **Sculta** berbasis Rust murni tanpa GPU yang terhubung langsung ke keyframe & video.
 
 ### 4. Jalankan Web Studio dari Kode Sumber (Mode Browser)

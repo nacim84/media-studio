@@ -129,11 +129,12 @@ Nutze die OpenTV-MCP-Tools und opentv://skills/short-drama, um ein Cyberpunk-Mys
 
 ### 3. Integrierte Produktions-Skills
 
-Sie liegen in [`skills/`](skills/) und werden als 5 MCP-Ressourcen bereitgestellt (dazu kommt der Live-Zustand des Canvas unter `opentv://project/current/canvas`):
+Sie liegen in [`skills/`](skills/) und werden als 6 MCP-Ressourcen bereitgestellt (dazu kommt der Live-Zustand des Canvas unter `opentv://project/current/canvas`):
 - **`opentv-director`** (`opentv://skills/director`): DAGs auf dem unendlichen Canvas, Entity-Locks und Steuerung mehrerer Takes.
 - **`opentv-short-drama`** (`opentv://skills/short-drama`): Hook-Pacing im Hochformat `9:16` und Modell-Routing zu einem Zehntel der Kosten.
 - **`opentv-drama-adaptation`** (`opentv://skills/drama-adaptation`) — Folge den Schritten für Szenenaufteilung, Drehbuch und Regie eines Kurzdramas.
 - **`opentv-comic-drama`** (`opentv://skills/comic-drama`): Vom Roman zu Storyboard-Panels, Charakterblättern und animierter Synthese.
+- **`opentv-astra-studio`** (`opentv://skills/astra-studio`): Astra-Vorschauen prüfen, freigegebene Einstellungen in Blender animieren und Sprache und Geräusche abmischen.
 - **`opentv-3d-sculta`** (`opentv://skills/sculta-3d`): 3D-White-Box-Blocking mit **Sculta** in reinem Rust, ganz ohne GPU und direkt mit Keyframes & Video verbunden.
 
 ### 4. Web Studio aus dem Quellcode starten (Browser-Modus)

@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServer } from './fixtures/server.ts';
+import { mountTurnSkills } from '../server/skills/bundled.ts';
+import { OPENTV_MCP_INSTRUCTIONS, OPENTV_MCP_TOOL_MAP } from '../server/mcp/tools.ts';
+import { MAX_MOUNTED_SKILL_CHARS } from '../shared/skill-authoring.ts';
 
 const slug = 'drama-adaptation';
 const guide = 'opentv://skills/' + slug;
@@ -40,6 +43,25 @@ async function studio(t: TestContext) {
   const add = (id?: string, force = false) => post('/api/skills/import', { sourceDir, id, force });
   return { add, store: server.agentRuntime.skillStore, names, resource, markdown, sourceDir };
 }
+
+test('Astra Studio is the same protected, complete guide over MCP and in an explicit canvas turn', async t => {
+  const { add, names, resource, store } = await studio(t);
+  const uri = 'opentv://skills/astra-studio';
+  assert.ok(OPENTV_MCP_INSTRUCTIONS.includes(uri));
+  assert.deepEqual(await names(uri), ['opentv-astra-studio']);
+  for (const id of ['astra-studio', 'opentv-astra-studio']) assert.equal((await add(id, true)).status, 409);
+  const text: string = await resource(uri);
+  assert.ok(text.length <= MAX_MOUNTED_SKILL_CHARS);
+  for (const key of ['codex:astra-image', 'first_frame', 'codex:astra-scene', 'local:piper', 'local:sfx',
+    'Stop for human review', 'opentv_run_node', 'opentv_stitch_video', 'protectVoiceover', '## Resume']) assert.ok(text.includes(key), key);
+  for (const [tool] of text.matchAll(/\bopentv_\w+/g)) assert.ok(OPENTV_MCP_TOOL_MAP.has(tool), tool);
+  assert.deepEqual(await mountTurnSkills(store, [], '/astra-studio Plan 02'), {
+    promptBlock: text, enforcePlanOnly: false, astraStudio: true,
+  });
+  assert.equal((await mountTurnSkills(store, [], '/astra-studio/notes.md')).promptBlock, '');
+  await assert.rejects(mountTurnSkills(store, ['another'], '/astra-studio Plan 02'), /separately/);
+  await assert.rejects(mountTurnSkills(store, [], '/astra-studio /director'), /separately/);
+});
 
 test('folder names, front matter and explicit IDs cannot claim a bundled-only guide', async t => {
   const { add, sourceDir, resource, markdown } = await studio(t);

@@ -96,6 +96,7 @@ export interface StitchOptions {
   subtitles?: SubtitleCue[];
   /** Render into the video pixels instead of attaching a selectable mov_text track. */
   burnSubtitles?: boolean;
+  protectVoiceover?: boolean;
   keepClipAudio?: boolean;
   /** De-click original sound at hard cuts, without overlapping or moving clips. */
   smoothClipAudio?: boolean;
@@ -794,9 +795,8 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
       ]);
     }
 
-    const audioTracks = (options.audioTracks ?? []).filter(
-      (a) => a.muted !== true && existsSync(a.path),
-    );
+    const audioTracks = (options.audioTracks ?? []).filter(track => !track.muted &&
+      ((options.protectVoiceover && track.role === 'voiceover') || existsSync(track.path)));
     const hasExtraAudio = audioTracks.length > 0;
     const requestedSrt =
       options.subtitlesSrt?.trim() ||
@@ -822,6 +822,16 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
       for (let idx = 0; idx < audioTracks.length; idx++) {
         const track = audioTracks[idx];
         const inputIndex = idx + 1;
+        const delayMs = Math.max(0, Math.round((track.startSec ?? 0) * 1000));
+        if (options.protectVoiceover && track.role === 'voiceover') {
+          const voice = await probeMedia(track.path, options.signal);
+          const end = stitchedProbe?.videoDurationSec ?? stitchedProbe?.durationSec ?? 0;
+          if (!voice.hasAudio || !(voice.durationSec > 0) || !(end > 0) || track.loop) {
+            throw new Error(`Cannot verify full voiceover playback for audio track ${inputIndex}.`);
+          }
+          const overrun = delayMs / 1000 + voice.durationSec - end;
+          if (overrun > 0.000001) throw new Error(`Voiceover track ${inputIndex} exceeds the picture by ${overrun.toFixed(3)}s. Shorten it or add a clip.`);
+        }
         if (track.loop) {
           mixArgs.push('-stream_loop', '-1');
         }
@@ -829,12 +839,8 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
 
         const defaultVol = track.role === 'bgm' ? 0.25 : 1.0;
         const vol = track.volume ?? defaultVol;
-        const delayMs = Math.max(0, Math.round((track.startSec ?? 0) * 1000));
         const label = `[a${inputIndex}]`;
-
-        const chain: string[] = [
-          'aformat=sample_rates=44100:channel_layouts=stereo',
-        ];
+        const chain = ['aformat=sample_rates=44100:channel_layouts=stereo'];
         const hasTrimStart = track.trimStartSec !== undefined && track.trimStartSec > 0;
         const hasTrimDur = track.durationSec !== undefined && track.durationSec > 0;
         if (hasTrimStart || hasTrimDur) {
@@ -860,24 +866,10 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
       );
 
       mixArgs.push(
-        '-filter_complex',
-        filterParts.join(';'),
-        '-map',
-        '0:v:0',
-        '-map',
-        '[aout]',
-        '-c:v',
-        'copy',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-ar',
-        '44100',
-        '-ac',
-        '2',
-        '-movflags',
-        '+faststart',
+        '-filter_complex', filterParts.join(';'),
+        '-map', '0:v:0', '-map', '[aout]',
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+        '-ar', '44100', '-ac', '2', '-movflags', '+faststart',
         mixedPath,
       );
 

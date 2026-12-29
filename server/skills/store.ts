@@ -1,5 +1,6 @@
 import { MAX_MOUNTED_SKILL_CHARS, MAX_SKILL_COMMAND_LENGTH, skillMarkdown, type SkillImportInput } from '../../shared/skill-authoring.ts';
 import { SkillStoreError } from './error.ts';
+import { skillCommands } from './bundled.ts';
 import { sanitizeSlug, validateSkillImport } from './import.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { endpoints } from '../../shared/api-environment.ts';
@@ -1385,14 +1386,8 @@ export class SkillStore {
       .map((raw) => raw.trim().toLowerCase())
       .filter((v) => v.length > 0);
 
-    // Match standalone `/slash-command` tokens only (avoid matching Unix paths like `/director/notes.md`).
-    // Parse candidates before loading the catalog so ordinary messages with no skill never stall on network/disk.
-    const slashRe = /(?:^|\s)(\/[a-z0-9][a-z0-9-]{1,38})(?=$|[\s,，。；;:!?)\]}])/gi;
-    const candidateSlashTokens = new Set<string>();
-    let m: RegExpExecArray | null;
-    while ((m = slashRe.exec(messageText)) !== null) {
-      candidateSlashTokens.add(m[1]!.trim().toLowerCase());
-    }
+    // Avoid loading the catalog for messages with no skill.
+    const candidateSlashTokens = skillCommands(messageText);
 
     if (normalizedExplicit.length === 0 && candidateSlashTokens.size === 0) {
       return { skills: [], promptBlock: '', enforcePlanOnly: false };

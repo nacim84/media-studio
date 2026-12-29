@@ -1,4 +1,4 @@
-import { BRAND } from '../../shared/brand.ts';
+import { BRAND, isGitHubRepositorySlug } from '../../shared/brand.ts';
 import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +45,10 @@ async function offlineStudio(page, theme) {
   await page.route('**/*', route => {
     const request = route.request();
     const url = new URL(request.url());
+    // Fork builds fetch their own star count directly instead of using the upstream relay.
+    if (url.origin === 'https://api.github.com' && url.pathname.startsWith('/repos/') && isGitHubRepositorySlug(url.pathname.slice(7))) {
+      return route.fulfill({ json: { stargazers_count: responses['/github-stars'].stars } });
+    }
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       const path = url.pathname.slice(4);

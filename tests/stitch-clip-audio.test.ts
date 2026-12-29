@@ -46,6 +46,16 @@ test('clip audio and transitions stay aligned with the picture',
       return { frames: Number(frames), peak, outputPath };
     };
 
+    await t.test('protected voiceover accounts for its delay and refuses a truncated export', async () => {
+      const outputPath = path.join(root, 'protected.mp4');
+      const stitch = (startSec: number) => stitchClips({
+        outputPath, width, height, fps, clips: [{ path: full }], keepClipAudio: false, protectVoiceover: true,
+        audioTracks: [{ path: music, role: 'voiceover', startSec }, { path: music, role: 'sfx', startSec: 2.5 }],
+      });
+      await assert.rejects(stitch(1.5), /Voiceover track 1 exceeds the picture/);
+      assert.equal((await stitch(0.5)).hasAudio, true);
+    });
+
     await t.test('added music keeps every frame and plays to the end', async () => {
       const clips = [{ path: short }];
       const plain = await render('short', { clips });

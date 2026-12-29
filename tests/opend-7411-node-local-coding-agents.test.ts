@@ -6,9 +6,9 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { launchBrowser } from './helpers/browser.ts';
 import { resolveModelBrandId } from '../shared/brand-icons.ts';
+import { buildLocalCodingAgentModels } from '../shared/local-agent-catalog.ts';
 import {
   buildLocalCodingAgentModelId,
-  buildLocalCodingAgentModels,
   isLocalCodingAgentIdSupportedForNodeText,
   isLocalCodingAgentModel,
   LOCAL_CODING_AGENT_PROVIDER_ID,

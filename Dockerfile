@@ -34,7 +34,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates ffmpeg curl \
+  && apt-get install -y --no-install-recommends ca-certificates ffmpeg curl fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/* \
   && npm install --global --no-audit --no-fund @openai/codex@0.179.0 \
   && useradd --system --uid 10001 --create-home --home-dir /data/runtime opentv \

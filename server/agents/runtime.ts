@@ -92,6 +92,7 @@ import {
 import { parseStoredSession, RUNTIME_SESSIONS, SESSION_DIRECTORIES } from '../projects/session-files.ts';
 import { TemplateStore } from '../projects/templates.ts';
 import { getSkillStore, SkillStore } from '../skills/store.ts';
+import { mountTurnSkills } from '../skills/bundled.ts';
 import type { ChatMessage, ChatToolDefinition } from '../providers/atlascloud.ts';
 import { WorkspaceUnavailableError } from '../providers/opendesign.ts';
 import { AgentTurnError } from './turn-error.ts';
@@ -243,6 +244,7 @@ interface PreparedTurn {
   selection?: import('./director-funding.ts').PiSelection;
   authorizeText: (route: TextRoute) => Promise<void>;
   adaptation: boolean;
+  astraStudio: boolean;
   canvas: CanvasDocument;
   guard: TurnGuard;
   turn: string;
@@ -4683,12 +4685,8 @@ ${choiceHint}
       .map((m) => m.id);
     const mergedSkillIds = [...new Set([...(input.skillIds ?? []), ...skillMentionIds])];
     const mountedSkills = session.textOnly
-      ? { skills: [], promptBlock: '', enforcePlanOnly: false }
-      : mergedSkillIds.length > 0
-        ? await this.skillStore.buildMountedSkillsContext(mergedSkillIds, input.content)
-        : await this.skillStore
-            .buildMountedSkillsContext([], input.content)
-            .catch(() => ({ skills: [], promptBlock: '', enforcePlanOnly: false }));
+      ? { promptBlock: '', enforcePlanOnly: false }
+      : await mountTurnSkills(this.skillStore, mergedSkillIds, input.content);
     const effectiveMode: AgentExecutionMode = mountedSkills.enforcePlanOnly ? 'plan' : session.mode;
     const project = await this.projectStore.getProject(projectId);
     const buildTurn = (canvas: CanvasDocument) => session.textOnly ? userMsg.content : buildTurnContext({
@@ -4821,6 +4819,7 @@ ${choiceHint}
       input,
       { language, turn: consumed ? buildTurn(consumed) : turn, guard, selection,
         adaptation: Boolean(project.adaptationMeta || canvas.nodes.some(n => n.id === 'adapt-script')),
+        astraStudio: 'astraStudio' in mountedSkills,
         authorizeText: route => this.bindTextRoute(session, route, allowFirst),
         prior: !session.textOnly && pi ? piHistory.slice(leadingReplies.length) : prior,
         canvas: consumed ?? canvas, projectDir: project.rootDir, switchedModel, textModelOverride: resolved.textModelOverride },
@@ -5142,7 +5141,7 @@ ${choiceHint}
           authorizeText: context.authorizeText,
           selection: context.selection, session: turn, cwd: projectDir, systemPrompt, language: context.language, callbacks,
           requested: context.textModelOverride || (turn.modelId === 'default' ? '' : turn.modelId), extraTools,
-          prompt: context.turn, prior: context.prior,
+          prompt: context.turn, prior: context.prior, astraStudio: context.astraStudio,
           assistantMsg: { id: messageId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
           deps: {
             conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,

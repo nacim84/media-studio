@@ -118,8 +118,9 @@ test('Local Agents previews the selected model, requires confirmation and restor
     await page.evaluate(() => document.fonts.ready.then(() => true));
     await page.screenshot({ path: path.join(dir, name + '.png') });
   };
+  let locale = 'zh-CN';
   const open = async () => {
-    await page.goto(origin + '/settings/local');
+    await page.goto(origin + '/settings/local?lang=' + locale);
     await page.waitForSelector('[data-agent="antigravity"]');
   };
   const text = () => page.evaluate(() => document.body.innerText);
@@ -211,8 +212,8 @@ test('Local Agents previews the selected model, requires confirmation and restor
   assert.equal(posts.length, 5);
   await page.click('.otv-sc-list-scroll .otv-sc-list-item');
   await page.waitForFunction(() => document.body.innerText.includes('已切到 OpenDesign GO，模型跟随 GO 设置'));
+  locale = 'en-US';
   await page.evaluate(() => {
-    localStorage.setItem('opentv.locale', 'en-US');
     localStorage.setItem('opentv.theme', 'light');
   });
   signedIn = false;

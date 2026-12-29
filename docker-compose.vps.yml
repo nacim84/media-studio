@@ -53,6 +53,24 @@ services:
       - opentv-net
       - dokploy-network
       - opentv-bifrost
+      - piper-private
+
+  opentv-piper:
+    profiles: [piper]
+    platform: linux/amd64
+    build:
+      context: ./renderer/piper
+    restart: unless-stopped
+    init: true
+    networks: [piper-private]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
 
   astra-scene-renderer:
     profiles: [astra-scene]
@@ -83,6 +101,8 @@ volumes:
     name: opentv-runtime
 
 networks:
+  piper-private:
+    internal: true
   opentv-net:
     name: opentv-net
     driver: bridge
