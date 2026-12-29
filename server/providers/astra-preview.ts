@@ -1,7 +1,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
-import { ASTRA_RESOLUTIONS, astraSpec } from '../../shared/local-agent-models.ts';
+import { ASTRA_RESOLUTIONS, astraSpec } from '../../shared/codex-video-inputs.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 
 export const maxSceneBytes = 256 * 1024;

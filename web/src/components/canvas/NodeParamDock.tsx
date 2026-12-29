@@ -115,7 +115,8 @@ import type {
   ModelModality,
   Stage3DState,
 } from '@shared/types';
-import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, LOCAL_SFX_MODEL_ID, buildLocalCodingAgentModels, isCodexMediaModel } from '@shared/local-agent-models';
+import { ASTRA_IMAGE_MODEL_ID, ASTRA_SCENE_MODEL_ID, CODEX_VIDEO_MODEL_ID, LOCAL_SFX_MODEL_ID, isCodexMediaModel } from '@shared/local-agent-models';
+import { buildLocalCodingAgentModels } from '@shared/local-agent-catalog';
 import { api } from '@/api/client';
 import { modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
@@ -3447,7 +3448,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         <MediaRetryActions {...media} run={runChoice} cost={estimate} blocked={isRunBlocked} />
         <div className="otv-dock-footer-bar">
           <div className="otv-dock-footer-controls">
-            {/* Model Picker */}
             <div className="otv-popover-anchor">
               <Button
                 ref={triggerRefHandlers.models}

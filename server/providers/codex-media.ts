@@ -4,9 +4,10 @@ import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import {
   CODEX_IMAGE_MODEL_ID, CODEX_IMAGE_PROVIDER_ID, CODEX_VIDEO_MODEL_ID, CODEX_VIDEO_PROVIDER_ID,
-  CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS, CODEX_VIDEO_MODES, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, ASTRA_SCENE_SPEC,
-  ASTRA_DURATIONS, ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID, ASTRA_RESOLUTIONS,
+  CODEX_VIDEO_MODES, ASTRA_SCENE_MODEL_ID, ASTRA_SCENE_PROVIDER_ID, ASTRA_SCENE_SPEC,
+  ASTRA_IMAGE_MODEL_ID, ASTRA_IMAGE_PROVIDER_ID,
 } from '../../shared/local-agent-models.ts';
+import { ASTRA_DURATIONS, ASTRA_RESOLUTIONS, CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS } from '../../shared/codex-video-inputs.ts';
 import { normalizeImageMode, normalizeVideoMode } from '../../shared/node-validation.ts';
 import type { ModelDescriptor, ModelModality, ProviderConfig } from '../../shared/types.ts';
 import { agentInvocation } from '../agents/invocation.ts';

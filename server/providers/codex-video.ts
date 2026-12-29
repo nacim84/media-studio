@@ -1,7 +1,7 @@
 import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS } from '../../shared/local-agent-models.ts';
+import { CODEX_VIDEO_DIMENSIONS, CODEX_VIDEO_DURATIONS } from '../../shared/codex-video-inputs.ts';
 import { agentInvocation } from '../agents/invocation.ts';
 import { runCommand } from '../child-processes.ts';
 import { probeMedia, remakeFormats, stillImageDemuxer, videoEncoderArgs } from '../media/ffmpeg.ts';
